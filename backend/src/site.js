@@ -5,7 +5,7 @@ export const DEFAULTS = {
   settings: {
     // Off until the business is cleared to take customer money. Turned on in Admin > Settings.
     accepting_funds: false,
-    kyc_for_investment: true,
+    kyc_for_investment: false,
     kyc_for_withdrawal: true,
     min_withdrawal_cents: 5000,
     aml_large_cents: 1000000,

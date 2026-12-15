@@ -27,7 +27,7 @@ export default function Withdraw() {
   return (
     <>
       <PageHeader title="Withdraw" intro="Requests are reviewed by our team. We never ask for a fee or extra deposit to release your money." />
-      <SetupSteps />
+      <SetupSteps withdraw />
       <Load q={q}>
         {(d) => (
           <div className="grid items-start gap-5 lg:grid-cols-[1fr_1.7fr]">

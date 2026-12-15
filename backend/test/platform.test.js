@@ -85,13 +85,17 @@ test('money features stay closed until an admin opens them, and need a verified 
   await openFunds();
   const fresh = await customer({ cleared: false });
   const ask = () => fresh('POST', '/api/account/deposits', { method_id: bank.id, amount_cents: 5000 });
+  assert.equal((await ask()).status, 201, 'payment details do not need a confirmed email or identity check');
+  const { integrations, ...settings } = (await admin('GET', '/api/admin/settings')).body;
+  await admin('PUT', '/api/admin/settings', { ...settings, kyc_for_investment: true });
   const r = await ask();
-  assert.deepEqual([r.status, r.body.code], [403, 'kyc']);
-  await db.query(`UPDATE users SET kyc_status='approved' WHERE id=$1`, [fresh.id]);
-  assert.equal((await ask()).status, 201, 'payment details do not need a confirmed email');
+  assert.deepEqual([r.status, r.body.code], [403, 'kyc'], 'unless the admin asks for it');
+  await admin('PUT', '/api/admin/settings', settings);
   const dest = (await fresh('POST', '/api/account/destinations', { kind: 'bank', label: 'Mine', bank_name: 'Bank', account_name: 'Me', account_number: '12345' })).body.id;
   const w = await fresh('POST', '/api/account/withdrawals', { amount_cents: 5000, destination_id: dest, password: PASSWORD });
   assert.deepEqual([w.status, w.body.code], [403, 'verify_email'], 'withdrawals do');
+  await db.query('UPDATE users SET email_verified_at=now() WHERE id=$1', [fresh.id]);
+  assert.equal((await fresh('POST', '/api/account/withdrawals', { amount_cents: 5000, destination_id: dest, password: PASSWORD })).body.code, 'kyc');
 });
 
 test('customer investment workflow: request, pay, verify, activate, record, settle', async () => {

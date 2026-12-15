@@ -69,7 +69,7 @@ accountRoutes.get('/overview', async (req, res) => {
   const [bal, totals, counts, recent, series, upcoming] = await Promise.all([
     balances(db, u),
     one(db, `SELECT coalesce(sum(CASE kind WHEN 'investment' THEN amount_cents WHEN 'investment_refund' THEN -amount_cents END),0)::bigint AS invested,
-                    coalesce(sum(CASE kind WHEN 'return' THEN amount_cents WHEN 'loss' THEN -amount_cents END),0)::bigint AS earnings
+                    coalesce(sum(CASE kind WHEN 'return' THEN amount_cents WHEN 'return_held' THEN amount_cents WHEN 'loss' THEN -amount_cents END),0)::bigint AS earnings
              FROM ledger_transactions WHERE user_id=$1`, [u]),
     one(db, `SELECT (SELECT count(*)::int FROM investments WHERE user_id=$1 AND status IN ('active','matured')) AS active,
                     (SELECT count(*)::int FROM investments WHERE user_id=$1 AND status='completed') AS completed,
@@ -80,7 +80,7 @@ accountRoutes.get('/overview', async (req, res) => {
                 (SELECT coalesce(sum(e.amount_cents),0)::bigint FROM ledger_entries e JOIN ledger_transactions t ON t.id=e.transaction_id
                  WHERE e.user_id=$1 AND t.created_at < m + interval '1 month') AS value
               FROM generate_series(date_trunc('month', now()) - interval '11 months', date_trunc('month', now()), '1 month') m`, [u]),
-    many(db, `SELECT id, reference, plan_snapshot->>'name' AS plan_name, amount_cents, status, starts_at, matures_at FROM investments WHERE user_id=$1 AND status IN ('active','matured') ORDER BY matures_at LIMIT 4`, [u]),
+    many(db, `SELECT id, reference, plan_snapshot->>'name' AS plan_name, amount_cents, earnings_cents, status, final_at, starts_at, matures_at FROM investments WHERE user_id=$1 AND status IN ('active','matured') ORDER BY matures_at LIMIT 4`, [u]),
   ]);
   res.json({ balances: bal, totals, counts, recent, series, upcoming });
 });
@@ -115,7 +115,7 @@ accountRoutes.get('/payment-methods', async (req, res) => {
 });
 
 // Investments
-const INV = `id, reference, plan_snapshot, amount_cents, funding, status, earnings_cents, loss_cents, status_note, starts_at, matures_at, completed_at, created_at`;
+const INV = `id, reference, plan_id, plan_snapshot, amount_cents, funding, status, earnings_cents, loss_cents, held_cents, periods_paid, final_at, status_note, starts_at, matures_at, completed_at, created_at`;
 accountRoutes.get('/investments', async (req, res) => {
   const p = pageOf(req, 10);
   const group = { open: ['active', 'matured'], pending: ['pending_payment', 'pending_approval'], closed: ['completed', 'rejected', 'cancelled'] }[req.query.group] ?? null;
@@ -128,7 +128,13 @@ accountRoutes.get('/investments/:id', async (req, res) => {
     many(db, 'SELECT id, amount_cents, basis, created_at FROM investment_returns WHERE investment_id=$1 ORDER BY created_at DESC', [inv.id]),
     one(db, 'SELECT id, reference, status FROM deposits WHERE investment_id=$1', [inv.id]),
   ]);
-  res.json({ ...inv, transactions, returns, deposit: deposit ?? null });
+  let next_return = null;
+  if (inv.status === 'active' && inv.plan_snapshot.return_model === 'fixed') {
+    const { days, count } = funds.schedule(inv.plan_snapshot);
+    const k = inv.periods_paid + 1;
+    if (k <= count) next_return = { at: k === count ? inv.matures_at : new Date(+new Date(inv.starts_at) + k * days * 864e5), amount_cents: funds.earnedBy(inv.plan_snapshot, inv.amount_cents, k) - funds.earnedBy(inv.plan_snapshot, inv.amount_cents, k - 1) };
+  }
+  res.json({ ...inv, transactions, returns, next_return, deposit: deposit ?? null });
 });
 accountRoutes.post('/investments', limits.money, async (req, res) => {
   const b = parse(z.object({
@@ -141,6 +147,13 @@ accountRoutes.post('/investments', limits.money, async (req, res) => {
 accountRoutes.post('/investments/:id/cancel', async (req, res) => {
   await db.tx((c) => funds.cancelInvestment(c, req.user, id(req)));
   res.json({ ok: true });
+});
+accountRoutes.post('/investments/:id/end', limits.money, async (req, res) => {
+  res.json({ amount_cents: await db.tx((c) => funds.endInvestment(c, req.user, id(req))) });
+});
+accountRoutes.post('/investments/:id/renew', limits.money, async (req, res) => {
+  const b = parse(z.object({ amount_cents: cents, accept_risk: z.literal(true, 'Please confirm that you accept the plan terms and risks') }), req.body);
+  res.status(201).json({ investment_id: (await db.tx((c) => funds.renewInvestment(c, req.user, id(req), b.amount_cents))).id });
 });
 
 // Deposits

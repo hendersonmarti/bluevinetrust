@@ -1,7 +1,7 @@
 import { app } from './app.js';
 import { config } from './config.js';
 import { db, migrate } from './db.js';
-import { markMatured } from './funds.js';
+import { runInvestments } from './funds.js';
 import { deliverEmails, emailReady } from './notify.js';
 
 await migrate();
@@ -25,7 +25,7 @@ async function every(ms, name, job) {
 }
 app.set('afterWrite', () => deliverEmails().catch((err) => console.error('Email delivery failed:', err.message)));
 // Hourly, so a free Neon database can sleep in between.
-every(3_600_000, 'Hourly jobs', async () => { await db.tx(markMatured); await deliverEmails(); });
+every(3_600_000, 'Hourly jobs', async () => { await runInvestments(db); await deliverEmails(); });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {

@@ -14,7 +14,7 @@ type Overview = {
   totals: { invested: number; earnings: number };
   counts: { active: number; completed: number; pending_deposits: number; pending_deposit_cents: number };
   recent: LedgerRow[]; series: Point[];
-  upcoming: { id: string; plan_name: string; amount_cents: number; status: string; starts_at: string; matures_at: string }[];
+  upcoming: { id: string; plan_name: string; amount_cents: number; earnings_cents: number; status: string; final_at: string | null; starts_at: string; matures_at: string }[];
 };
 
 export default function OverviewPage() {
@@ -30,7 +30,7 @@ export default function OverviewPage() {
             <div className="grid gap-4 min-[420px]:grid-cols-2 lg:grid-cols-4">
               <Stat label="Total balance" value={money(d.balances.total)} note="Available, invested and set aside" icon={Landmark} />
               <Stat label="Available to withdraw" value={money(d.balances.available)} note={d.balances.withdrawal_hold ? `${money(d.balances.withdrawal_hold)} in pending withdrawals` : "Ready to use"} icon={Wallet} tint="green" href="/dashboard/withdraw" />
-              <Stat label="Currently invested" value={money(d.balances.invested)} note={`${money(d.totals.invested)} invested in total`} icon={ChartLine} tint="amber" href="/dashboard/investments" />
+              <Stat label="Currently invested" value={money(d.balances.invested)} note="Includes returns added so far" icon={ChartLine} tint="amber" href="/dashboard/investments" />
               <Stat label="Net earnings" value={money(d.totals.earnings)} note="Returns less losses" icon={d.totals.earnings < 0 ? TrendingDown : TrendingUp} tint={d.totals.earnings < 0 ? "red" : "green"} />
             </div>
             <Card title="Balance over time"><AreaChart data={d.series} name="Total balance" /></Card>
@@ -45,7 +45,7 @@ export default function OverviewPage() {
               <div className="space-y-5">
                 <Card title="Open investments">
                   {d.upcoming.length ? <ul className="space-y-5">{d.upcoming.map((i) => (
-                    <li key={i.id}><Link href={`/dashboard/investments/${i.id}`} className="block hover:text-brand"><div className="flex items-baseline justify-between gap-3 text-sm"><span className="font-medium">{i.plan_name}</span><span>{money(i.amount_cents)}</span></div><div className="my-2"><Progress from={i.starts_at} to={i.matures_at} /></div><div className="text-[13px] text-muted">{i.status === "matured" ? <Badge status="matured" /> : `Matures ${date(i.matures_at)}`}</div></Link></li>
+                    <li key={i.id}><Link href={`/dashboard/investments/${i.id}`} className="block hover:text-brand"><div className="flex items-baseline justify-between gap-3 text-sm"><span className="font-medium">{i.plan_name}</span><span>{money(i.amount_cents)}</span></div><div className="my-2"><Progress from={i.starts_at} to={i.matures_at} /></div><div className="text-[13px] text-muted"><span className="flex flex-wrap justify-between gap-x-3">{i.status === "matured" ? <Badge status="matured">{i.final_at ? "Choose what happens next" : "Confirming result"}</Badge> : <span>Ends {date(i.matures_at)}</span>}{i.earnings_cents > 0 && <span className="font-medium text-good">+{money(i.earnings_cents)} returns</span>}</span></div></Link></li>
                   ))}</ul> : <p className="text-sm text-muted">Nothing invested yet. <Link href="/dashboard/plans" className="font-medium text-brand underline">See the plans</Link></p>}
                 </Card>
                 <Card title="At a glance">

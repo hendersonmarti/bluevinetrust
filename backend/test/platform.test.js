@@ -8,7 +8,7 @@ process.env.DISABLE_RATE_LIMIT = 'true';
 const { db, migrate, one, many } = await import('../src/db.js');
 const { app } = await import('../src/app.js');
 const { hashPassword } = await import('../src/auth.js');
-const { markMatured } = await import('../src/funds.js');
+const { runInvestments, earnedBy } = await import('../src/funds.js');
 const { verifyDeposit, formatUnits } = await import('../src/chain.js');
 const { toCsv } = await import('../src/http.js');
 
@@ -110,11 +110,18 @@ test('customer investment workflow: request, pay, verify, activate, record, sett
   assert.equal((await finance('POST', `/api/admin/investments/${inv}/returns`, { amount_cents: -2000, basis: 'Market fell in week 3', request_key: crypto.randomUUID() })).status, 200);
   assert.equal((await finance('POST', `/api/admin/investments/${inv}/settle`)).status, 409, 'not matured yet');
   await db.query(`UPDATE investments SET matures_at=now() WHERE id=$1`, [inv]);
-  assert.equal(await db.tx(markMatured), 1);
+  assert.equal(await runInvestments(db), 1);
+  assert.equal((await c('POST', `/api/account/investments/${inv}/end`)).status, 409, 'the final result is confirmed first');
+  assert.deepEqual(await bal(c), { available: 0, invested: 49500, withdrawal_hold: 0, total: 49500 }, 'returns stay in the plan until it ends');
   assert.equal((await finance('POST', `/api/admin/investments/${inv}/settle`)).status, 200);
+  assert.equal((await finance('POST', `/api/admin/investments/${inv}/returns`, { amount_cents: 100, basis: 'Too late to add this', request_key: crypto.randomUUID() })).status, 409);
+  const other = await customer();
+  assert.equal((await other('POST', `/api/account/investments/${inv}/end`)).status, 404);
+  const ends = await Promise.all([1, 2, 3].map(() => c('POST', `/api/account/investments/${inv}/end`)));
+  assert.deepEqual(ends.map((x) => x.status).sort(), [200, 409, 409], 'paid out exactly once');
   assert.deepEqual(await bal(c), { available: 49500, invested: 0, withdrawal_hold: 0, total: 49500 });
   const detail = (await c('GET', `/api/account/investments/${inv}`)).body;
-  assert.deepEqual([detail.status, detail.earnings_cents, detail.loss_cents, detail.transactions.length], ['completed', 1500, 2000, 4]);
+  assert.deepEqual([detail.status, detail.earnings_cents, detail.loss_cents, detail.transactions.length], ['completed', 1500, 2000, 5]);
 });
 
 test('fixed plans pay exactly the contract rate, even if the plan is edited later', async () => {
@@ -125,9 +132,48 @@ test('fixed plans pay exactly the contract rate, even if the plan is edited late
   await admin('PUT', `/api/admin/plans/${fixedPlan.id}`, { ...planBody, name: 'Fixed 30', return_model: 'fixed', return_bps: 9000, duration_days: 30 });
   assert.equal((await finance('POST', `/api/admin/investments/${inv}/returns`, { amount_cents: 999, basis: 'Not allowed here', request_key: crypto.randomUUID() })).status, 409);
   await db.query(`UPDATE investments SET matures_at=now() WHERE id=$1`, [inv]);
-  await db.tx(markMatured);
-  await finance('POST', `/api/admin/investments/${inv}/settle`);
+  await runInvestments(db);
+  assert.equal((await c('POST', `/api/account/investments/${inv}/end`)).body.amount_cents, 102500);
   assert.equal((await bal(c)).available, 102500);
+});
+
+test('weekly returns are added on schedule, stay in the plan, and the customer renews or ends it', async () => {
+  const body = { ...planBody, name: 'Weekly 180', return_model: 'fixed', return_period: 'weekly', return_bps: 50, duration_days: 180 };
+  assert.equal((await admin('POST', '/api/admin/plans', { ...body, duration_days: 5 })).status, 400, 'shorter than one week');
+  assert.equal((await admin('POST', '/api/admin/plans', { ...body, return_period: 'daily', return_bps: 1000 })).status, 400, '1,800% over the plan');
+  const weekly = (await admin('POST', '/api/admin/plans', body)).body;
+  const c = await customer();
+  await fund(c, 100001);
+  const { investment_id: inv } = (await c('POST', '/api/account/investments', { plan_id: weekly.id, amount_cents: 100001, funding: 'balance', accept_risk: true })).body;
+  await finance('POST', `/api/admin/investments/${inv}/approve`);
+  const at = (days) => db.query(`UPDATE investments SET starts_at=now()-make_interval(days=>$2), matures_at=now()-make_interval(days=>$2)+interval '180 days' WHERE id=$1`, [inv, days]);
+  const get = async () => (await c('GET', `/api/account/investments/${inv}`)).body;
+  await at(6); await runInvestments(db);
+  assert.equal((await get()).earnings_cents, 0);
+  await at(22); await runInvestments(db); await runInvestments(db);
+  let d = await get();
+  assert.deepEqual([d.periods_paid, d.earnings_cents, d.returns.length, d.next_return.amount_cents], [3, 1500, 3, 500], 'late or repeated runs add each week once');
+  assert.deepEqual(await bal(c), { available: 0, invested: 101501, withdrawal_hold: 0, total: 101501 });
+  assert.equal((await c('GET', '/api/account/overview')).body.totals.earnings, 1500);
+  assert.equal((await c('POST', `/api/account/investments/${inv}/end`)).status, 409, 'not before the plan ends');
+  await at(181); await runInvestments(db);
+  d = await get();
+  const total = earnedBy(weekly, 100001, 26);
+  assert.equal(total, Math.floor((100001 * 50 * 180) / (7 * 10000)), '25 full weeks and the last 5 days');
+  assert.deepEqual([d.status, Boolean(d.final_at), d.earnings_cents, d.returns.length], ['matured', true, total, 26]);
+  const renew = (amount_cents, accept_risk = true) => c('POST', `/api/account/investments/${inv}/renew`, { amount_cents, accept_risk });
+  assert.equal((await renew(100001, false)).status, 400);
+  assert.equal((await renew(100001 + total + 1)).status, 400);
+  assert.equal((await get()).status, 'matured', 'a refused renewal changes nothing');
+  await admin('PUT', `/api/admin/plans/${weekly.id}`, { ...body, is_active: false });
+  assert.equal((await renew(100001)).status, 400, 'closed plans cannot be renewed');
+  await admin('PUT', `/api/admin/plans/${weekly.id}`, body);
+  const r = await renew(100001);
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal((await get()).status, 'completed');
+  assert.deepEqual(await bal(c), { available: total, invested: 100001, withdrawal_hold: 0, total: 100001 + total });
+  assert.equal((await c('GET', `/api/account/investments/${r.body.investment_id}`)).body.status, 'pending_approval');
+  assert.equal((await admin('GET', '/api/admin/reports?from=2020-01-01&to=2099-01-01')).body.position.balanced, true);
 });
 
 test('a bank reference or transaction hash can only be used once', async () => {

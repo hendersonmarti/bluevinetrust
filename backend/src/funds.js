@@ -150,10 +150,10 @@ export async function createInvestment(c, user, { plan_id, amount_cents, funding
   const plan = await one(c, 'SELECT * FROM plans WHERE id=$1 AND is_active AND is_visible AND deleted_at IS NULL', [plan_id]);
   if (!plan) fail(400, 'This plan is not open for investment.');
   if (amount_cents < plan.min_cents || amount_cents > plan.max_cents) fail(400, `Enter an amount between ${money(plan.min_cents)} and ${money(plan.max_cents)}.`, { fields: { amount_cents: 'Amount is outside the plan limits' } });
-  const { id, name, summary, duration_days, return_model, return_bps, risk_level, risk_note, terms } = plan;
+  const { id, name, summary, duration_days, return_model, return_bps, return_period, risk_level, risk_note, terms } = plan;
   const inv = await one(c,
     `INSERT INTO investments (reference, user_id, plan_id, plan_snapshot, amount_cents, funding, status) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-    [reference('INV'), user.id, id, JSON.stringify({ name, summary, duration_days, return_model, return_bps, risk_level, risk_note, terms }), amount_cents, funding, funding === 'balance' ? 'pending_approval' : 'pending_payment']);
+    [reference('INV'), user.id, id, JSON.stringify({ name, summary, duration_days, return_model, return_bps, return_period, risk_level, risk_note, terms }), amount_cents, funding, funding === 'balance' ? 'pending_approval' : 'pending_payment']);
   if (funding === 'balance') {
     await commitFunds(c, inv);
     await notify(c, user.id, 'investment', 'Investment requested', `Your ${money(amount_cents)} investment in ${name} is waiting for approval. The amount has been set aside.`, `/dashboard/investments/${inv.id}`);
@@ -193,44 +193,132 @@ export async function rejectInvestment(c, req, id, reason) {
   await notify(c, inv.user_id, 'investment', 'Investment not approved', `Your investment ${inv.reference} was not approved. Reason: ${reason}`, `/dashboard/investments/${id}`);
 }
 
-/** Positive amounts are credited to the customer; negative amounts reduce their principal. */
-async function applyReturn(c, inv, amount, basis, key, actorId) {
+/** How a plan's term splits into return periods. The last one may be shorter; its return is in proportion. */
+export const PERIOD_DAYS = { daily: 1, weekly: 7, monthly: 30 };
+const PERIOD_NAMES = { daily: 'Day', weekly: 'Week', monthly: 'Month' };
+export function schedule(p) {
+  const days = PERIOD_DAYS[p.return_period] ?? p.duration_days;
+  return { days, count: Math.ceil(p.duration_days / days) };
+}
+/** Contract return earned by the end of period k. Working from the running total means rounding never adds up. */
+export function earnedBy(p, amount, k) {
+  const { days } = schedule(p);
+  return Number((BigInt(amount) * BigInt(p.return_bps) * BigInt(Math.min(k * days, p.duration_days))) / BigInt(days * 10000));
+}
+/** Investments made before return schedules existed had their returns credited straight to the available balance. */
+const holdsReturns = (inv) => Boolean(inv.plan_snapshot.return_period);
+
+/** Positive amounts are added to the customer's account; negative amounts reduce their principal. */
+async function applyReturn(c, inv, amount, basis, key, actorId = null) {
   const r = await one(c, `INSERT INTO investment_returns (investment_id, amount_cents, basis, request_key, recorded_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (request_key) DO NOTHING RETURNING id`, [inv.id, amount, basis, key, actorId]);
   if (!r) fail(409, 'This result has already been recorded.');
   if (amount < 0 && -amount > inv.amount_cents - inv.loss_cents) fail(400, 'The loss is larger than the remaining principal.');
-  await post(c, { userId: inv.user_id, kind: amount > 0 ? 'return' : 'loss', amount: Math.abs(amount), key: `return:${r.id}`, description: `${inv.plan_snapshot.name}: ${basis}`, sourceReference: inv.reference, investmentId: inv.id, actorId });
-  await c.query(`UPDATE investments SET ${amount > 0 ? 'earnings_cents = earnings_cents' : 'loss_cents = loss_cents'} + $2 WHERE id = $1`, [inv.id, Math.abs(amount)]);
-  await notify(c, inv.user_id, 'return', amount > 0 ? 'Return credited' : 'Loss recorded', `${money(Math.abs(amount))} ${amount > 0 ? 'was credited to your available balance from' : 'was deducted from the principal of'} ${inv.plan_snapshot.name} (${inv.reference}). Basis: ${basis}`, `/dashboard/investments/${inv.id}`);
+  const held = amount > 0 && holdsReturns(inv);
+  await post(c, { userId: inv.user_id, kind: held ? 'return_held' : amount > 0 ? 'return' : 'loss', amount: Math.abs(amount), key: `return:${r.id}`, description: `${inv.plan_snapshot.name}: ${basis}`, sourceReference: inv.reference, investmentId: inv.id, actorId });
+  await c.query(`UPDATE investments SET ${amount > 0 ? 'earnings_cents = earnings_cents' : 'loss_cents = loss_cents'} + $2, held_cents = held_cents + $3 WHERE id = $1`, [inv.id, Math.abs(amount), held ? amount : 0]);
 }
 
 export async function recordReturn(c, req, id, { amount_cents, basis, request_key }) {
   const inv = await lock(c, 'investments', id);
   expect(inv, ['active', 'matured']);
-  if (inv.plan_snapshot.return_model === 'fixed') fail(409, 'This plan pays a fixed contract rate, which is calculated automatically at settlement.');
+  if (inv.final_at) fail(409, 'The result of this investment is already final.');
+  if (inv.plan_snapshot.return_model === 'fixed') fail(409, 'This plan pays a fixed contract rate, which is added automatically.');
   await applyReturn(c, inv, amount_cents, basis, request_key, req.user.id);
+  await notify(c, inv.user_id, 'return', amount_cents > 0 ? 'Return added' : 'Loss recorded', `${money(Math.abs(amount_cents))} ${amount_cents < 0 ? 'was deducted from the principal of' : holdsReturns(inv) ? 'was added to' : 'was credited to your available balance from'} ${inv.plan_snapshot.name} (${inv.reference}). Basis: ${basis}`, `/dashboard/investments/${inv.id}`);
   await audit(c, req, 'investment.return', 'investment', inv.reference, { amount_cents, basis });
 }
 
-export async function settleInvestment(c, req, id) {
-  let inv = await lock(c, 'investments', id);
-  expect(inv, ['matured']);
+/** Adds every contract return up to period `upTo` that has not been added yet. Safe to run late or twice. */
+async function payScheduled(c, inv, upTo) {
   const p = inv.plan_snapshot;
-  if (p.return_model === 'fixed') {
-    const due = Math.floor((inv.amount_cents * p.return_bps) / 10000);
-    if (due > 0) await applyReturn(c, inv, due, `Contract rate of ${p.return_bps / 100}% for ${p.duration_days} days`, `settle:${id}`, req.user.id);
-    inv = await lock(c, 'investments', id);
+  const { count } = schedule(p);
+  let total = 0;
+  for (let k = inv.periods_paid + 1; k <= upTo; k++) {
+    const amount = earnedBy(p, inv.amount_cents, k) - earnedBy(p, inv.amount_cents, k - 1);
+    const basis = PERIOD_NAMES[p.return_period] ? `${PERIOD_NAMES[p.return_period]} ${k} of ${count} at the contract rate of ${p.return_bps / 100}% ${p.return_period}` : `Contract rate of ${p.return_bps / 100}% for ${p.duration_days} days`;
+    if (amount > 0) await applyReturn(c, inv, amount, basis, `schedule:${inv.id}:${k}`);
+    total += amount;
   }
-  const principal = inv.amount_cents - inv.loss_cents;
-  if (principal > 0) await post(c, { userId: inv.user_id, kind: 'principal_return', amount: principal, key: `principal:${id}`, description: `Principal returned from ${p.name}`, sourceReference: inv.reference, investmentId: id, actorId: req.user.id });
-  await c.query(`UPDATE investments SET status='completed', completed_at=now() WHERE id=$1`, [id]);
-  await audit(c, req, 'investment.settle', 'investment', inv.reference, { principal_cents: principal, earnings_cents: inv.earnings_cents, loss_cents: inv.loss_cents });
-  await notify(c, inv.user_id, 'investment', 'Investment completed', `Your investment in ${p.name} is settled. Principal returned: ${money(principal)}. Earnings: ${money(inv.earnings_cents)}.`, `/dashboard/investments/${id}`);
+  if (upTo > inv.periods_paid) await c.query('UPDATE investments SET periods_paid=$2 WHERE id=$1', [inv.id, upTo]);
+  return total;
 }
 
-export async function markMatured(c) {
-  const rows = await many(c, `UPDATE investments SET status='matured' WHERE status='active' AND matures_at <= now() RETURNING *`);
-  for (const i of rows) await notify(c, i.user_id, 'investment', 'Investment matured', `Your investment in ${i.plan_snapshot.name} (${i.reference}) has reached maturity. We are finalising the result and will notify you when it is settled.`, `/dashboard/investments/${i.id}`);
-  return rows.length;
+/** The result is complete. From here the customer decides: withdraw, end or renew. */
+async function finalise(c, inv) {
+  if (inv.plan_snapshot.return_model === 'fixed') await payScheduled(c, inv, schedule(inv.plan_snapshot).count);
+  const row = await one(c, `UPDATE investments SET status='matured', final_at=now() WHERE id=$1 RETURNING *`, [inv.id]);
+  await notify(c, inv.user_id, 'investment', 'Your investment has ended', `${inv.plan_snapshot.name} (${inv.reference}) has reached the end of its term. ${money(payout(row))} is ready. Open the investment to withdraw it, end it or renew.`, `/dashboard/investments/${inv.id}`);
+  return row;
+}
+const payout = (inv) => inv.amount_cents - inv.loss_cents + inv.held_cents;
+
+/** Staff confirm that every result of a variable plan has been recorded. */
+export async function settleInvestment(c, req, id) {
+  const inv = await lock(c, 'investments', id);
+  expect(inv, ['matured']);
+  if (inv.final_at) fail(409, 'The result is already final. The customer now chooses to withdraw, end or renew.');
+  const row = await finalise(c, inv);
+  await audit(c, req, 'investment.settle', 'investment', inv.reference, { payout_cents: payout(row), earnings_cents: row.earnings_cents, loss_cents: row.loss_cents });
+}
+
+async function progressInvestment(c, id) {
+  const inv = await lock(c, 'investments', id);
+  if (inv.status !== 'active') return false;
+  const p = inv.plan_snapshot;
+  const { ended, elapsed } = await one(c, 'SELECT matures_at <= now() AS ended, floor(extract(epoch FROM now() - starts_at) / 86400)::int AS elapsed FROM investments WHERE id=$1', [id]);
+  if (!ended) {
+    if (p.return_model !== 'fixed') return false;
+    const { days, count } = schedule(p);
+    const added = await payScheduled(c, inv, Math.min(Math.floor(elapsed / days), count - 1));
+    if (added > 0) {
+      const [title, body, link] = ['Return added', `${money(added)} was added to your investment in ${p.name} (${inv.reference}).`, `/dashboard/investments/${id}`];
+      // Daily plans would mean an email every day, so those show in the dashboard only.
+      if (p.return_period === 'daily') await c.query(`INSERT INTO notifications (user_id, type, title, body, link) VALUES ($1,'return',$2,$3,$4)`, [inv.user_id, title, body, link]);
+      else await notify(c, inv.user_id, 'return', title, body, link);
+    }
+    return false;
+  }
+  if (p.return_model === 'fixed') await finalise(c, inv);
+  else {
+    await c.query(`UPDATE investments SET status='matured' WHERE id=$1`, [id]);
+    await notify(c, inv.user_id, 'investment', 'Investment matured', `Your investment in ${p.name} (${inv.reference}) has reached maturity. We are confirming the final result and will tell you when you can withdraw, end or renew it.`, `/dashboard/investments/${id}`);
+  }
+  return true;
+}
+/** Adds scheduled returns and ends investments that are due. Each one commits alone, so one problem cannot block the rest. */
+export async function runInvestments(db) {
+  const rows = await many(db, `SELECT id, reference FROM investments WHERE status='active' AND (matures_at <= now() OR plan_snapshot->>'return_model'='fixed') ORDER BY matures_at`);
+  let ended = 0;
+  for (const i of rows) {
+    try { if (await db.tx((c) => progressInvestment(c, i.id))) ended++; } catch (err) { console.error(`Investment ${i.reference} could not be updated:`, err.message); }
+  }
+  return ended;
+}
+
+async function release(c, user, id) {
+  const inv = await lock(c, 'investments', id);
+  if (inv.user_id !== user.id) fail(404, 'Not found.');
+  expect(inv, ['matured']);
+  if (!inv.final_at) fail(409, 'The final result is still being confirmed. We will tell you when it is ready.');
+  const base = { userId: user.id, sourceReference: inv.reference, investmentId: id, actorId: user.id };
+  const principal = inv.amount_cents - inv.loss_cents;
+  if (principal > 0) await post(c, { ...base, kind: 'principal_return', amount: principal, key: `principal:${id}`, description: `Principal returned from ${inv.plan_snapshot.name}` });
+  if (inv.held_cents > 0) await post(c, { ...base, kind: 'earnings_release', amount: inv.held_cents, key: `earnings:${id}`, description: `Returns released from ${inv.plan_snapshot.name}` });
+  await c.query(`UPDATE investments SET status='completed', completed_at=now() WHERE id=$1`, [id]);
+  return inv;
+}
+export async function endInvestment(c, user, id) {
+  const inv = await release(c, user, id);
+  await notify(c, user.id, 'investment', 'Investment completed', `${money(payout(inv))} from ${inv.plan_snapshot.name} (${inv.reference}) is now in your available balance.`, `/dashboard/investments/${id}`);
+  return payout(inv);
+}
+/** Ends the investment and puts the chosen amount into the same plan, on the plan's current terms. The rest becomes available. */
+export async function renewInvestment(c, user, id, amount_cents) {
+  const inv = await release(c, user, id);
+  if (amount_cents > payout(inv)) fail(400, `You can renew up to ${money(payout(inv))}.`, { fields: { amount_cents: 'More than this investment is worth' } });
+  const { investment } = await createInvestment(c, user, { plan_id: inv.plan_id, amount_cents, funding: 'balance' });
+  await c.query('UPDATE investments SET renewed_from=$2 WHERE id=$1', [investment.id, id]);
+  return investment;
 }
 
 // ------------------------------------------------------------------ Withdrawals
@@ -247,14 +335,14 @@ export async function createWithdrawal(c, user, { amount_cents, destination_id }
   return w;
 }
 
-const release = (c, w, description, actorId) => post(c, { userId: w.user_id, kind: 'withdrawal_release', amount: w.amount_cents, key: `withdrawal_release:${w.id}`, description, sourceReference: w.reference, actorId });
+const releaseHold = (c, w, description, actorId) => post(c, { userId: w.user_id, kind: 'withdrawal_release', amount: w.amount_cents, key: `withdrawal_release:${w.id}`, description, sourceReference: w.reference, actorId });
 
 export async function cancelWithdrawal(c, user, id) {
   const w = await lock(c, 'withdrawals', id);
   if (w.user_id !== user.id) fail(404, 'Not found.');
   expect(w, ['pending']);
   await c.query(`UPDATE withdrawals SET status='cancelled' WHERE id=$1`, [id]);
-  await release(c, w, 'Withdrawal cancelled', user.id);
+  await releaseHold(c, w, 'Withdrawal cancelled', user.id);
 }
 export async function approveWithdrawal(c, req, id) {
   const w = await lock(c, 'withdrawals', id);
@@ -268,7 +356,7 @@ export async function rejectWithdrawal(c, req, id, reason) {
   const w = await lock(c, 'withdrawals', id);
   expect(w, ['pending', 'approved']);
   await c.query(`UPDATE withdrawals SET status='rejected', review_note=$2, reviewed_by=$3, reviewed_at=now() WHERE id=$1`, [id, reason, req.user.id]);
-  await release(c, w, 'Withdrawal declined, amount returned', req.user.id);
+  await releaseHold(c, w, 'Withdrawal declined, amount returned', req.user.id);
   await audit(c, req, 'withdrawal.reject', 'withdrawal', w.reference, { reason });
   await notify(c, w.user_id, 'withdrawal', 'Withdrawal declined', `Your withdrawal of ${money(w.amount_cents)} (${w.reference}) was declined and the money is back in your available balance. Reason: ${reason}`, '/dashboard/withdraw');
 }

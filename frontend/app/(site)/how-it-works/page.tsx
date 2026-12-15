@@ -7,8 +7,8 @@ const STEPS = [
   ["Choose a plan and an amount", "Each plan states its duration, limits, target return, risks and terms. You review all of it and confirm that you accept the risks before anything is created."],
   ["Make your payment", "You get payment details and a unique reference. Pay by bank transfer or crypto, then submit your receipt or transaction hash."],
   ["We verify the payment", "Bank payments are matched to our records and crypto payments are checked on the blockchain. Nothing is credited before this. Your investment starts once the payment is confirmed."],
-  ["Follow the results", "Returns and losses are recorded with the reason for each figure. Your dashboard shows progress, dates and every entry."],
-  ["Settle and withdraw", "At maturity, your remaining principal moves to your available balance. Withdraw it to your bank or wallet, or put it into another plan."],
+  ["Follow the results", "Each plan says whether returns are added daily, weekly, monthly or at the end. Returns and losses are recorded with the reason for each figure. Your dashboard shows progress, dates and every entry."],
+  ["Withdraw, end or renew", "When the plan ends and its result is final, you decide. Withdraw the money to your bank or wallet, keep it in your available balance, or renew into the same plan."],
 ];
 export default function HowItWorks() {
   return (

@@ -27,7 +27,7 @@ export default function Overview() {
         {({ stats: s, position: p, series, activity }) => {
           const queue = ([
             ["Deposits to verify", s.pending_deposits, "/admin/deposits", "deposits.read", money(s.pending_deposit_cents)], ["Withdrawals to process", s.pending_withdrawals, "/admin/withdrawals", "withdrawals.read", money(s.pending_withdrawal_cents)],
-            ["Investments to approve", s.pending_investments, "/admin/investments?status=pending_approval", "investments.read", ""], ["Matured, to settle", s.matured_investments, "/admin/investments?status=matured", "investments.read", ""],
+            ["Investments to approve", s.pending_investments, "/admin/investments?status=pending_approval", "investments.read", ""], ["Ended, result to confirm", s.matured_investments, "/admin/investments?status=matured", "investments.read", ""],
             ["Identity checks", s.pending_kyc, "/admin/compliance", "compliance", ""], ["Open risk flags", s.open_flags, "/admin/compliance?tab=flags", "compliance", ""], ["Support requests", s.open_tickets, "/admin/support", "support", ""],
           ] as [string, number, string, string, string][]).filter((r) => r[1] > 0 && can(me, r[3]));
           const total = p.available + p.invested + p.withdrawal_hold;

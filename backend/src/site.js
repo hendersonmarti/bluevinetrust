@@ -26,7 +26,7 @@ Bluevine Trust offers cryptocurrency investment plans with a stated term, a stat
 Every movement on your account is written to a permanent ledger. Entries cannot be edited or deleted, by you or by our staff. If something needs correcting, the correction appears as its own entry.
 
 ## How returns work
-Plan returns are targets unless the plan terms say otherwise. Results are recorded on your investment together with the basis for each figure, including losses when they happen.
+Plan returns are targets unless the plan terms say otherwise. Each plan says how often returns are added: daily, weekly, monthly or once at the end. They appear on your investment with the basis for each figure, including losses when they happen, and become available when the plan ends.
 
 ## Who checks what
 Deposits are verified before they are credited, and crypto payments are checked against the blockchain. Identity checks protect your account and help us meet anti-money-laundering requirements.`,
@@ -36,7 +36,8 @@ Deposits are verified before they are credited, and crypto payments are checked 
       { q: 'How do I pay?', a: 'Pick one of the payment methods shown when you make a deposit. You will get the exact details and a unique reference. After paying, submit your transaction hash or receipt.' },
       { q: 'Why do I need to verify my identity?', a: 'Identity checks help prevent fraud and money laundering. You will need a government-issued document and a photo of yourself.' },
       { q: 'How do withdrawals work?', a: 'Request any amount up to your available balance. The amount is set aside straight away, our team reviews the request, and you are notified when it is paid. If a request is declined you see the reason and the money returns to your available balance.' },
-      { q: 'Can I withdraw before my plan matures?', a: 'Money committed to an active plan stays committed until the plan is settled. Your available balance can be withdrawn at any time.' },
+      { q: 'Can I withdraw before my plan matures?', a: 'No. The money you invested and the returns added to it stay in the plan until it ends. Your available balance can be withdrawn at any time.' },
+      { q: 'What happens when my plan ends?', a: 'Once the final result is confirmed, you choose: withdraw the money, end the investment and keep the money in your available balance, or renew into the same plan.' },
     ],
     terms: `## About these terms
 These terms apply when you open an account or invest through Bluevine Trust. Read them together with the Risk Disclosure, the Privacy Policy and the terms of each plan.
@@ -73,7 +74,7 @@ Financial and identity records are kept for as long as the law requires, even af
 ## Your choices
 You can update your profile at any time. Contact us to ask for a copy of your data or to raise a concern.`,
     withdrawal_policy: `## What you can withdraw
-You can withdraw any amount between the minimum shown on the withdrawal page and your available balance. Money committed to an active plan becomes available when the plan is settled.
+You can withdraw any amount between the minimum shown on the withdrawal page and your available balance. Money in an active plan, including returns added to it, becomes available when the plan has ended and you choose to withdraw or end it.
 
 ## Review
 Our team reviews each request. We may ask for more information where a payment looks unusual.
@@ -90,7 +91,7 @@ Crypto assets are highly volatile. You may lose some or all of the money you inv
 Target returns describe what a plan aims for. Actual results can be lower, zero or negative.
 
 ## Access to your money
-Money in an active plan is committed until the plan is settled, which may be after the maturity date.
+Money in an active plan, including returns added to it, is committed until the plan ends and its final result is confirmed, which may be after the maturity date.
 
 ## Payments are hard to reverse
 Crypto transfers cannot be reversed. Check the network and address carefully before you send.

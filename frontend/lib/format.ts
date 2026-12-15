@@ -17,19 +17,27 @@ export const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 const WORDS: Record<string, string> = {
   awaiting_payment: "Awaiting payment", submitted: "Being verified", pending_payment: "Awaiting payment", pending_approval: "Awaiting approval",
   completed: "Completed", none: "Not verified", deposit_reversal: "Deposit correction", investment_refund: "Investment refund", principal_return: "Principal returned",
-  return: "Return", withdrawal_request: "Withdrawal set aside", withdrawal_release: "Withdrawal returned", withdrawal_paid: "Withdrawal paid",
+  return: "Return", return_held: "Return added", earnings_release: "Returns released", withdrawal_request: "Withdrawal set aside", withdrawal_release: "Withdrawal returned", withdrawal_paid: "Withdrawal paid",
   drivers_licence: "Driver's licence", voters_card: "Voter's card", national_id: "National ID", bsc: "BNB Smart Chain", "super_admin": "Super admin",
 };
 export const label = (s: string) => WORDS[s] ?? (s.charAt(0).toUpperCase() + s.slice(1)).replace(/_/g, " ");
 
 /** Effect of a ledger entry on the available balance. */
 export const direction = (kind: string) =>
-  ["deposit", "return", "principal_return", "investment_refund", "withdrawal_release"].includes(kind) ? 1 : ["deposit_reversal", "investment", "withdrawal_request", "loss"].includes(kind) ? -1 : 0;
+  ["deposit", "return", "return_held", "principal_return", "investment_refund", "withdrawal_release"].includes(kind) ? 1 : ["deposit_reversal", "investment", "withdrawal_request", "loss"].includes(kind) ? -1 : 0;
 
-export type PlanTerms = { name: string; summary: string; duration_days: number; return_model: "variable" | "fixed"; return_bps: number; risk_level: "low" | "medium" | "high"; risk_note: string; terms: string };
+export type Period = "daily" | "weekly" | "monthly" | "end";
+export type PlanTerms = { name: string; summary: string; duration_days: number; return_model: "variable" | "fixed"; return_period?: Period; return_bps: number; risk_level: "low" | "medium" | "high"; risk_note: string; terms: string };
 export type Plan = PlanTerms & { id: string; description: string; min_cents: number; max_cents: number; image_file_id: string | null; is_active: boolean };
-export const rate = (p: Pick<PlanTerms, "return_bps">) => `${p.return_bps / 100}%`;
-export const rateLabel = (p: Pick<PlanTerms, "return_model">) => (p.return_model === "fixed" ? "Contract rate over the term" : "Target return over the term");
+type Rate = Pick<PlanTerms, "return_model" | "return_period" | "return_bps" | "duration_days">;
+const PERIOD_DAYS: Record<string, number> = { daily: 1, weekly: 7, monthly: 30 };
+/** Plans without a schedule pay once, so their rate already covers the whole term. */
+export const isPeriodic = (p: Pick<PlanTerms, "return_period">) => Boolean(p.return_period && p.return_period !== "end");
+export const totalPercent = (p: Omit<Rate, "return_model">) => (p.return_bps / 100) * (isPeriodic(p) ? p.duration_days / PERIOD_DAYS[p.return_period!] : 1);
+export const percent = (n: number) => `${Number(n.toFixed(2)).toLocaleString("en-US")}%`;
+export const rate = (p: Pick<PlanTerms, "return_bps" | "return_period">) => `${p.return_bps / 100}%${isPeriodic(p) ? ` ${p.return_period}` : ""}`;
+export const rateLabel = (p: Rate) => `${p.return_model === "fixed" ? "Contract rate" : "Target return"}${isPeriodic(p) ? `, ${percent(totalPercent(p))} over ${days(p.duration_days)}` : " over the term"}`;
+export const whenAdded = (p: Pick<PlanTerms, "return_period">) => ({ daily: "Every day", weekly: "Every week", monthly: "Every 30 days" } as Record<string, string>)[p.return_period ?? ""] ?? "When the plan ends";
 export const progress = (start: string | null, end: string | null) => {
   if (!start || !end) return 0;
   const [a, b] = [Date.parse(start), Date.parse(end)];

@@ -38,7 +38,7 @@ adminRoutes.get('/overview', allow('overview'), async (_req, res) => {
       (SELECT count(*)::int FROM plans WHERE is_active AND deleted_at IS NULL) AS active_plans,
       (SELECT count(*)::int FROM investments WHERE status='pending_approval') AS pending_investments,
       (SELECT count(*)::int FROM investments WHERE status='active') AS active_investments,
-      (SELECT count(*)::int FROM investments WHERE status='matured') AS matured_investments,
+      (SELECT count(*)::int FROM investments WHERE status='matured' AND final_at IS NULL) AS matured_investments,
       (SELECT count(*)::int FROM investments WHERE status='completed') AS completed_investments,
       (SELECT count(*)::int FROM kyc_submissions WHERE status='pending') AS pending_kyc,
       (SELECT count(*)::int FROM risk_flags WHERE status<>'cleared') AS open_flags,
@@ -50,7 +50,7 @@ adminRoutes.get('/overview', allow('overview'), async (_req, res) => {
         coalesce(sum(CASE t.kind WHEN 'deposit' THEN t.amount_cents WHEN 'deposit_reversal' THEN -t.amount_cents END),0)::bigint AS deposits,
         coalesce(sum(CASE t.kind WHEN 'investment' THEN t.amount_cents WHEN 'investment_refund' THEN -t.amount_cents END),0)::bigint AS investments,
         coalesce(sum(CASE t.kind WHEN 'withdrawal_paid' THEN t.amount_cents END),0)::bigint AS withdrawals,
-        coalesce(sum(CASE t.kind WHEN 'return' THEN t.amount_cents WHEN 'loss' THEN -t.amount_cents END),0)::bigint AS returns
+        coalesce(sum(CASE t.kind WHEN 'return' THEN t.amount_cents WHEN 'return_held' THEN t.amount_cents WHEN 'loss' THEN -t.amount_cents END),0)::bigint AS returns
       FROM generate_series(date_trunc('month', now()) - interval '11 months', date_trunc('month', now()), '1 month') m
       LEFT JOIN ledger_transactions t ON t.created_at >= m AND t.created_at < m + interval '1 month' GROUP BY m ORDER BY m`),
     many(db, `SELECT t.id, t.reference, t.kind, t.amount_cents, t.description, t.created_at, u.full_name FROM ledger_transactions t JOIN users u ON u.id=t.user_id ORDER BY t.created_at DESC LIMIT 8`),
@@ -62,11 +62,13 @@ adminRoutes.get('/overview', allow('overview'), async (_req, res) => {
 const planBody = z.object({
   name: text(80, 2), summary: text(200), description: text(4000), min_cents: cents, max_cents: cents,
   duration_days: z.number('Enter the number of days').int().min(1).max(3650),
-  return_model: z.enum(['variable', 'fixed']), return_bps: z.number('Enter a percentage').int().min(0).max(100000),
+  return_model: z.enum(['variable', 'fixed']), return_period: z.enum(['daily', 'weekly', 'monthly', 'end']).default('end'), return_bps: z.number('Enter a percentage').int().min(0).max(100000),
   risk_level: z.enum(['low', 'medium', 'high']), risk_note: z.string().trim().max(1000).default(''), terms: text(10000, 20),
   is_active: z.boolean(), is_visible: z.boolean(),
-}).refine((p) => p.max_cents >= p.min_cents, { message: 'The maximum must be at least the minimum', path: ['max_cents'] });
-const planValues = (b) => [b.name, b.summary, b.description, b.min_cents, b.max_cents, b.duration_days, b.return_model, b.return_bps, b.risk_level, b.risk_note, b.terms, b.is_active, b.is_visible];
+}).refine((p) => p.max_cents >= p.min_cents, { message: 'The maximum must be at least the minimum', path: ['max_cents'] })
+  .refine((p) => p.duration_days >= (funds.PERIOD_DAYS[p.return_period] ?? 1), { message: 'The plan must last at least one return period', path: ['duration_days'] })
+  .refine((p) => (p.return_bps * p.duration_days) / funds.schedule(p).days <= 100000, { message: 'This adds up to more than 1,000% over the plan. Check the rate.', path: ['return_bps'] });
+const planValues = (b) => [b.name, b.summary, b.description, b.min_cents, b.max_cents, b.duration_days, b.return_model, b.return_bps, b.risk_level, b.risk_note, b.terms, b.is_active, b.is_visible, b.return_period];
 
 adminRoutes.get('/plans', allow('plans.read'), async (_req, res) => {
   res.json(await many(db, `SELECT p.*, (SELECT count(*)::int FROM investments i WHERE i.plan_id=p.id AND i.status IN ('active','matured')) AS open_investments FROM plans p WHERE deleted_at IS NULL ORDER BY created_at DESC`));
@@ -74,7 +76,7 @@ adminRoutes.get('/plans', allow('plans.read'), async (_req, res) => {
 adminRoutes.post('/plans', allow('plans'), async (req, res) => {
   const b = parse(planBody, req.body);
   const p = await db.tx(async (c) => {
-    const row = await one(c, `INSERT INTO plans (name, summary, description, min_cents, max_cents, duration_days, return_model, return_bps, risk_level, risk_note, terms, is_active, is_visible) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`, planValues(b));
+    const row = await one(c, `INSERT INTO plans (name, summary, description, min_cents, max_cents, duration_days, return_model, return_bps, risk_level, risk_note, terms, is_active, is_visible, return_period) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`, planValues(b));
     await audit(c, req, 'plan.create', 'plan', row.id, b);
     return row;
   });
@@ -83,7 +85,7 @@ adminRoutes.post('/plans', allow('plans'), async (req, res) => {
 adminRoutes.put('/plans/:id', allow('plans'), async (req, res) => {
   const b = parse(planBody, req.body);
   await db.tx(async (c) => {
-    const row = await one(c, `UPDATE plans SET name=$1, summary=$2, description=$3, min_cents=$4, max_cents=$5, duration_days=$6, return_model=$7, return_bps=$8, risk_level=$9, risk_note=$10, terms=$11, is_active=$12, is_visible=$13 WHERE id=$14 AND deleted_at IS NULL RETURNING id`, [...planValues(b), id(req)]);
+    const row = await one(c, `UPDATE plans SET name=$1, summary=$2, description=$3, min_cents=$4, max_cents=$5, duration_days=$6, return_model=$7, return_bps=$8, risk_level=$9, risk_note=$10, terms=$11, is_active=$12, is_visible=$13, return_period=$14 WHERE id=$15 AND deleted_at IS NULL RETURNING id`, [...planValues(b), id(req)]);
     if (!row) fail(404, 'Plan not found.');
     await audit(c, req, 'plan.update', 'plan', row.id, b); // running investments keep the terms they were sold with
   });
@@ -267,14 +269,14 @@ adminRoutes.post('/deposits/:id/reverse', async (req, res) => {
 const INVESTMENT_STATUS = ['pending_payment', 'pending_approval', 'active', 'matured', 'completed', 'rejected', 'cancelled'];
 adminRoutes.get('/investments', allow('investments.read'), async (req, res) => {
   const p = pageOf(req);
-  res.json(paged(await many(db, `SELECT i.id, i.reference, i.plan_snapshot->>'name' AS plan_name, i.amount_cents, i.earnings_cents, i.loss_cents, i.status, i.funding, i.starts_at, i.matures_at, i.created_at, u.full_name, u.email, count(*) OVER()::int AS _total
+  res.json(paged(await many(db, `SELECT i.id, i.reference, i.plan_snapshot->>'name' AS plan_name, i.amount_cents, i.earnings_cents, i.loss_cents, i.status, i.funding, i.final_at, i.starts_at, i.matures_at, i.created_at, u.full_name, u.email, count(*) OVER()::int AS _total
     FROM investments i JOIN users u ON u.id=i.user_id WHERE ($1::text IS NULL OR i.status=$1) AND ($2::text IS NULL OR i.reference ILIKE $2 OR u.full_name ILIKE $2 OR u.email ILIKE $2)
     ORDER BY CASE WHEN $1 IN ('active','matured') THEN i.matures_at END NULLS LAST, i.created_at DESC LIMIT $3 OFFSET $4`, [oneOf(req.query.status, INVESTMENT_STATUS), search(req), p.size, p.offset]), p));
 });
 adminRoutes.get('/investments/:id', allow('investments.read'), async (req, res) => {
   const i = (await one(db, 'SELECT i.*, u.full_name, u.email FROM investments i JOIN users u ON u.id=i.user_id WHERE i.id=$1', [id(req)])) ?? fail(404, 'Investment not found.');
   const [returns, deposit] = await Promise.all([
-    many(db, 'SELECT r.id, r.amount_cents, r.basis, r.created_at, u.full_name AS recorded_by FROM investment_returns r JOIN users u ON u.id=r.recorded_by WHERE investment_id=$1 ORDER BY r.created_at DESC', [i.id]),
+    many(db, 'SELECT r.id, r.amount_cents, r.basis, r.created_at, u.full_name AS recorded_by FROM investment_returns r LEFT JOIN users u ON u.id=r.recorded_by WHERE investment_id=$1 ORDER BY r.created_at DESC', [i.id]),
     one(db, 'SELECT id, reference, status FROM deposits WHERE investment_id=$1', [i.id]),
   ]);
   res.json({ ...i, returns, deposit: deposit ?? null });

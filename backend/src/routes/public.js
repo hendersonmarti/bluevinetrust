@@ -8,7 +8,7 @@ import { sendFile } from '../storage.js';
 
 export const publicRoutes = Router();
 
-export const PLAN_COLUMNS = 'id, name, summary, description, min_cents, max_cents, duration_days, return_model, return_bps, risk_level, risk_note, terms, image_file_id, is_active';
+export const PLAN_COLUMNS = 'id, name, summary, description, min_cents, max_cents, duration_days, return_model, return_period, return_bps, risk_level, risk_note, terms, image_file_id, is_active';
 
 publicRoutes.get('/site', async (_req, res) => {
   const [content, s] = [await getSite(db, 'content'), await getSite(db, 'settings')];

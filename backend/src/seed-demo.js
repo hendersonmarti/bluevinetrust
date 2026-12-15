@@ -60,8 +60,9 @@ async function invest(user, plan, dollars, daysAgo, results = []) {
   for (const [amount, basis] of results) await db.tx((c) => funds.recordReturn(c, req, i.id, { amount_cents: amount * 100, basis, request_key: crypto.randomUUID() }));
   await db.query(`UPDATE investments SET created_at=now()-make_interval(days=>$2), starts_at=now()-make_interval(days=>$2), matures_at=now()-make_interval(days=>$2)+make_interval(days=>$3) WHERE id=$1`, [i.id, daysAgo, plan.duration_days]);
   if (daysAgo > plan.duration_days) {
-    await db.tx(funds.markMatured);
-    await db.tx((c) => funds.settleInvestment(c, req, i.id));
+    await funds.runInvestments(db);
+    if (plan.return_model === 'variable') await db.tx((c) => funds.settleInvestment(c, req, i.id));
+    await db.tx((c) => funds.endInvestment(c, user, i.id));
     await db.query(`UPDATE investments SET completed_at=matures_at WHERE id=$1`, [i.id]);
   }
   backdate.push([i.reference, daysAgo, 'investments', i.id, plan.duration_days]);
@@ -100,7 +101,7 @@ await db.tx(async (c) => {
   await c.query('ALTER TABLE ledger_transactions DISABLE TRIGGER append_only');
   for (const [ref, days, table, rowId, term] of backdate) {
     if (table !== 'investments') await c.query(`UPDATE ${table} SET created_at=now()-make_interval(days=>$2) WHERE id=$1`, [rowId, days]);
-    await c.query(`UPDATE ledger_transactions SET created_at = now() - make_interval(days => CASE WHEN kind IN ('principal_return','return','loss') THEN greatest($2::int - $3::int, 0) ELSE $2::int END) WHERE source_reference=$1`, [ref, days, term ?? 0]);
+    await c.query(`UPDATE ledger_transactions SET created_at = now() - make_interval(days => CASE WHEN kind IN ('principal_return','earnings_release','return','return_held','loss') THEN greatest($2::int - $3::int, 0) ELSE $2::int END) WHERE source_reference=$1`, [ref, days, term ?? 0]);
   }
   await c.query('ALTER TABLE ledger_transactions ENABLE TRIGGER append_only');
   await c.query(`UPDATE notifications SET read_at=now() WHERE created_at < (SELECT max(created_at) FROM notifications)`);

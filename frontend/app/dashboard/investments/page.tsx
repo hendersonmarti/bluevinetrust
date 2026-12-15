@@ -6,7 +6,7 @@ import { Badge, ButtonLink, Card, DataTable, Empty, Load, PageHeader, Pager, Tab
 import { useApi } from "@/lib/api";
 import { date, money, type Paged, type PlanTerms } from "@/lib/format";
 
-type Row = { id: string; reference: string; plan_snapshot: PlanTerms; amount_cents: number; status: string; earnings_cents: number; loss_cents: number; starts_at: string | null; matures_at: string | null };
+type Row = { id: string; reference: string; plan_snapshot: PlanTerms; amount_cents: number; status: string; earnings_cents: number; loss_cents: number; final_at: string | null; starts_at: string | null; matures_at: string | null };
 type Group = "all" | "open" | "pending" | "closed";
 export default function Investments() {
   const router = useRouter();
@@ -23,8 +23,8 @@ export default function Investments() {
               { label: "Plan", cell: (r) => <Two top={r.plan_snapshot.name} bottom={r.reference} /> },
               { label: "Amount", cell: (r) => money(r.amount_cents) },
               { label: "Net result", cell: (r) => money(r.earnings_cents - r.loss_cents) },
-              { label: "Matures", cell: (r) => r.matures_at ? <span className="block min-w-28 space-y-1.5"><span>{date(r.matures_at)}</span>{r.status === "active" && <Progress from={r.starts_at} to={r.matures_at} />}</span> : "Not started" },
-              { label: "Status", cell: (r) => <Badge status={r.status} /> },
+              { label: "Ends", cell: (r) => r.matures_at ? <span className="block min-w-28 space-y-1.5"><span>{date(r.matures_at)}</span>{r.status === "active" && <Progress from={r.starts_at} to={r.matures_at} />}</span> : "Not started" },
+              { label: "Status", cell: (r) => <Badge status={r.status}>{r.status === "matured" ? (r.final_at ? "Choose next step" : "Confirming result") : undefined}</Badge> },
             ]} />
             <Pager data={d} onPage={setPage} />
           </Card>

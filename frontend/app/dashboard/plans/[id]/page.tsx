@@ -45,8 +45,8 @@ export default function Invest() {
             {draft ? (
               <Card title="Review your investment">
                 <form method="post" onSubmit={confirm.onSubmit} className="space-y-5">
-                  <Details items={[["Amount", money(draft.amount)], ["Paid from", draft.method ? draft.method.name : "Available balance"], ...planFacts(p), ["Earliest maturity", date(new Date(Date.now() + p.duration_days * 864e5).toISOString())]]} />
-                  <p className="text-sm text-muted">{draft.method ? "Next, you will get payment details. The investment starts once your payment is verified." : "The amount is set aside now, and the investment starts when it is approved."}</p>
+                  <Details items={[["Amount", money(draft.amount)], ["Paid from", draft.method ? draft.method.name : "Available balance"], ...planFacts(p), ["Earliest end date", date(new Date(Date.now() + p.duration_days * 864e5).toISOString())]]} />
+                  <p className="text-sm text-muted">{draft.method ? "Next, you will get payment details. The investment starts once your payment is verified." : "The amount is set aside now, and the investment starts when it is approved."} Your money and any returns stay in the plan until it ends. You can then withdraw, end or renew.</p>
                   <Checkbox name="accept">I have read the plan terms and understand that I may lose some or all of this money.</Checkbox>
                   <FormError error={confirm.error} />
                   <div className="flex flex-wrap gap-3"><Button type="submit" busy={confirm.busy}>Confirm investment</Button><Button variant="secondary" onClick={() => setDraft(null)}>Change details</Button></div>

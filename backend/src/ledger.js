@@ -9,6 +9,9 @@ const MOVES = {
   investment_refund: ['invested', 'available'],
   principal_return: ['invested', 'available'],
   return: ['platform_returns', 'available'],
+  // Newer plans keep returns in the investment until it ends, then release them.
+  return_held: ['platform_returns', 'invested'],
+  earnings_release: ['invested', 'available'],
   loss: ['invested', 'platform_returns'],
   withdrawal_request: ['available', 'withdrawal_hold'],
   withdrawal_release: ['withdrawal_hold', 'available'],

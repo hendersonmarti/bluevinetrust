@@ -1,7 +1,10 @@
-import { days, label, money, rate, rateLabel, type Plan, type PlanTerms } from "@/lib/format";
+import { days, isPeriodic, label, money, percent, rate, rateLabel, totalPercent, whenAdded, type Plan, type PlanTerms } from "@/lib/format";
 
 export const planFacts = (p: PlanTerms): [string, string][] => [
-  [rateLabel(p), rate(p)],
+  [p.return_model === "fixed" ? "Contract rate" : "Target return", rate(p)],
+  ...(isPeriodic(p) ? [[`${p.return_model === "fixed" ? "Total" : "Target"} over ${days(p.duration_days)}`, percent(totalPercent(p))] as [string, string]] : []),
+  [p.return_model === "fixed" ? "Returns added" : "Results recorded", whenAdded(p)],
+  ["Money available", "When the plan ends"],
   ["Duration", days(p.duration_days)],
   ["Risk level", label(p.risk_level)],
 ];
@@ -21,6 +24,7 @@ export function PlanCard({ plan, children }: { plan: Plan; children: React.React
         </div>
         <dl className="mt-4 space-y-2 text-sm">
           <div className="flex justify-between gap-4"><dt className="text-muted">Duration</dt><dd className="font-medium">{days(plan.duration_days)}</dd></div>
+          <div className="flex justify-between gap-4"><dt className="text-muted">{plan.return_model === "fixed" ? "Returns added" : "Results recorded"}</dt><dd className="text-right font-medium">{whenAdded(plan)}</dd></div>
           <div className="flex justify-between gap-4"><dt className="text-muted">Amount</dt><dd className="text-right font-medium">{money(plan.min_cents).replace(".00", "")} to {money(plan.max_cents).replace(".00", "")}</dd></div>
         </dl>
         <div className="mt-auto pt-6">{plan.is_active ? children : <p className="rounded-md bg-page px-4 py-3 text-center text-sm text-muted">Closed to new investments</p>}</div>

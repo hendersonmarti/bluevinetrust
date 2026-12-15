@@ -33,7 +33,7 @@ export const ButtonLink = ({ variant, small, className, ...p }: React.ComponentP
 
 // ---------------------------------------------------------------- Forms
 type FieldProps = { label: string; hint?: React.ReactNode; error?: string };
-function Field({ label, hint, error, children }: FieldProps & { children: (a: { id: string; "aria-invalid": boolean; "aria-describedby"?: string }) => React.ReactNode }) {
+export function Field({ label, hint, error, children }: FieldProps & { children: (a: { id: string; "aria-invalid": boolean; "aria-describedby"?: string }) => React.ReactNode }) {
   const id = useId();
   return (
     <div className="min-w-0">

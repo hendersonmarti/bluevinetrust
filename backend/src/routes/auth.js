@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { db, one } from '../db.js';
-import { fail, parse, sha256, text } from '../http.js';
+import { fail, parse, sha256, text, phone } from '../http.js';
 import { checkPassword, clearCookies, consumeToken, hashPassword, issueToken, refreshSession, requireUser, startSession } from '../auth.js';
 import { limits } from '../limits.js';
 import { audit, notify, queueEmail } from '../notify.js';
@@ -28,7 +28,7 @@ export async function sendVerification(c, user) {
 
 authRoutes.post('/register', limits.register, async (req, res) => {
   const b = parse(z.object({
-    full_name: text(100, 2), email, phone: text(30, 6), country: text(60, 2), password,
+    full_name: text(100, 2), email, phone, country: text(60, 2), password,
     accept_terms: z.literal(true, 'Please accept the terms and the risk disclosure'),
   }), req.body);
   const hash = await hashPassword(b.password);

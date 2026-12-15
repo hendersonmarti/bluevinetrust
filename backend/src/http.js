@@ -16,6 +16,7 @@ export function parse(schema, data) {
 
 export const text = (max = 200, min = 1) =>
   z.string('This field is required').trim().min(min, min > 1 ? `Enter at least ${min} characters` : 'This field is required').max(max, `Must be ${max} characters or fewer`);
+export const phone = text(30).refine((v) => /^\+?[\d\s().-]+$/.test(v) && /^\d{7,15}$/.test(v.replace(/\D/g, '')), 'Enter a valid phone number');
 export const optText = (max = 500) => z.string().trim().max(max).nullish().transform((v) => v || null);
 export const cents = z.number('Enter an amount').int('Use at most two decimal places').positive('Enter an amount above zero').max(100_000_000_00, 'Amount is too large');
 export const id = (req, name = 'id') => {

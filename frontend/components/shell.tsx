@@ -11,7 +11,7 @@ import { Button, cx, Empty } from "./ui";
 
 export type NavItem = { href: string; label: string; icon: LucideIcon; perm?: string; tab?: string };
 
-function NavList({ items, path, onPick }: { items: NavItem[]; path: string; onPick?: () => void }) {
+function NavList({ items, path, waiting, onPick }: { items: NavItem[]; path: string; waiting: number; onPick?: () => void }) {
   const root = items[0].href;
   return (
     <ul className="space-y-1">
@@ -22,6 +22,7 @@ function NavList({ items, path, onPick }: { items: NavItem[]; path: string; onPi
             <Link href={href} onClick={onPick} aria-current={active ? "page" : undefined}
               className={cx("flex min-h-10 items-center gap-3 rounded-md px-3.5 text-sm transition-colors", active ? "bg-brand font-medium text-white" : "text-ink/80 hover:bg-page hover:text-ink")}>
               <Icon className="size-[18px] shrink-0" strokeWidth={1.75} aria-hidden />{label}
+              {href === "/admin/support" && waiting > 0 && <span className={cx("ml-auto flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold", active ? "bg-white text-brand" : "bg-brand text-white")}>{waiting > 99 ? "99+" : waiting}<span className="sr-only"> waiting for a reply</span></span>}
             </Link>
           </li>
         );
@@ -35,6 +36,8 @@ export function Shell({ items, area, children }: { items: NavItem[]; area: "cust
   const path = usePathname();
   const { cache } = useSWRConfig();
   const { data: me, error, mutate } = useMe();
+  // Checked every minute while the page is in view, so staff notice new messages.
+  const waiting = useApi<{ total: number }>(area === "staff" && can(me, "support") ? "/admin/tickets?status=open" : null, 60_000).data?.total ?? 0;
   const [open, setOpen] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
   const isStaff = me && me.role !== "customer";
@@ -74,13 +77,13 @@ export function Shell({ items, area, children }: { items: NavItem[]; area: "cust
         </div>
       </header>
 
-      <nav aria-label="Main" className="fixed top-16 bottom-0 left-0 hidden w-62 overflow-y-auto border-r border-line bg-white px-4 py-5 lg:block"><NavList items={nav} path={path} /></nav>
+      <nav aria-label="Main" className="fixed top-16 bottom-0 left-0 hidden w-62 overflow-y-auto border-r border-line bg-white px-4 py-5 lg:block"><NavList items={nav} path={path} waiting={waiting} /></nav>
 
       <dialog ref={drawer} aria-label="Menu" onClose={() => setOpen(false)} onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}
         className="m-0 h-dvh max-h-none w-72 max-w-[85vw] bg-white text-ink open:animate-[drawer-in_0.2s_ease-out] lg:hidden">
         <div className="flex min-h-full flex-col p-4">
           <div className="mb-4 flex items-center justify-between"><Logo /><button type="button" onClick={() => setOpen(false)} aria-label="Close menu" className="flex size-11 items-center justify-center rounded-md hover:bg-page"><X className="size-5" /></button></div>
-          <nav aria-label="Menu"><NavList items={nav} path={path} onPick={() => setOpen(false)} /></nav>
+          <nav aria-label="Menu"><NavList items={nav} path={path} waiting={waiting} onPick={() => setOpen(false)} /></nav>
           <div className="mt-auto border-t border-line pt-4 text-sm sm:hidden"><div className="truncate font-medium">{me.full_name}</div><div className="truncate text-muted">{me.email}</div></div>
         </div>
       </dialog>

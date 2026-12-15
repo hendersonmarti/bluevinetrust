@@ -32,8 +32,8 @@ export async function api<T = unknown>(path: string, method = "GET", body?: unkn
   return data as T;
 }
 
-export const useApi = <T,>(path: string | null) =>
-  useSWR<T, ApiFail>(path, (p: string) => api<T>(p), { keepPreviousData: true, shouldRetryOnError: (e: ApiFail) => e.status === 0 || e.status >= 500, errorRetryCount: 3 });
+export const useApi = <T,>(path: string | null, refreshInterval = 0) =>
+  useSWR<T, ApiFail>(path, (p: string) => api<T>(p), { refreshInterval, keepPreviousData: true, shouldRetryOnError: (e: ApiFail) => e.status === 0 || e.status >= 500, errorRetryCount: 3 });
 
 /** Reload everything on screen after a change. */
 export const reload = () => mutate((key) => key !== "/auth/me");

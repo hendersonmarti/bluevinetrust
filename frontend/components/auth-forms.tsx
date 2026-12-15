@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSWRConfig } from "swr";
 import { api, useForm, type Me } from "@/lib/api";
+import { CountryAndPhone } from "./country";
 import { Button, ButtonLink, Checkbox, FormError, Input, Notice } from "./ui";
 
 const Title = ({ children, intro }: { children: string; intro?: React.ReactNode }) => <div className="mb-6"><h1 className="text-2xl font-semibold">{children}</h1>{intro && <p className="mt-1.5 text-sm text-muted">{intro}</p>}</div>;
@@ -48,8 +49,7 @@ export function Register() {
       <form method="post" onSubmit={f.onSubmit} noValidate className="space-y-5">
         <Input label="Full name" name="full_name" autoComplete="name" hint="As it appears on your identity document" error={f.fields.full_name} />
         <Input label="Email" name="email" type="email" autoComplete="email" error={f.fields.email} />
-        <Input label="Phone number" name="phone" type="tel" autoComplete="tel" error={f.fields.phone} />
-        <Input label="Country" name="country" autoComplete="country-name" error={f.fields.country} />
+        <CountryAndPhone errors={f.fields} />
         <Input label="Password" name="password" type="password" autoComplete="new-password" hint="At least 10 characters, with a letter and a number" error={f.fields.password} />
         <Checkbox name="accept_terms">I am 18 or older and accept the <A href="/legal/terms" target="_blank">terms</A>, the <A href="/legal/privacy" target="_blank">privacy policy</A> and the <A href="/legal/risk" target="_blank">risk disclosure</A>.</Checkbox>
         <FormError error={f.error} />

@@ -282,6 +282,34 @@ test('KYC: upload, staff-only access to documents, approval', async () => {
   assert.equal((await c('GET', '/api/auth/me')).body.kyc_status, 'approved');
 });
 
+test('phone numbers are checked at sign-up and in the profile', async () => {
+  const body = { full_name: 'Phone Person', email: 'phone@t.test', country: 'Nigeria', password: PASSWORD, accept_terms: true };
+  for (const phone of ['+234 12', 'not a number', '']) {
+    const r = await client()('POST', '/api/auth/register', { ...body, phone });
+    assert.equal(r.status, 400); assert.ok(r.body.fields.phone);
+  }
+  const c = client();
+  assert.equal((await c('POST', '/api/auth/register', { ...body, phone: '+234 801 234 5678' })).body.phone, '+234 801 234 5678');
+  const profile = { full_name: 'Phone Person', country: 'Nigeria', address: '', email_notifications: true };
+  assert.equal((await c('PATCH', '/api/account/profile', { ...profile, phone: 'abc' })).status, 400);
+  assert.equal((await c('PATCH', '/api/account/profile', { ...profile, phone: '' })).body.phone, null);
+});
+
+test('support: staff see the message, the customer gets the reply in the dashboard and by email', async () => {
+  const c = await customer();
+  await db.query('UPDATE users SET email_notifications=false WHERE id=$1', [c.id]);
+  const t = (await c('POST', '/api/account/tickets', { subject: 'My deposit', message: 'Where is it?' })).body;
+  const open = (await support('GET', '/api/admin/tickets?status=open')).body;
+  assert.ok(open.total >= 1 && open.items.some((x) => x.id === t.id));
+  assert.equal((await support('POST', `/api/admin/tickets/${t.id}/messages`, { message: 'It was credited today.' })).status, 200);
+  assert.equal((await c('GET', `/api/account/tickets/${t.id}`)).body.messages.at(-1).body, 'It was credited today.');
+  assert.ok((await c('GET', '/api/account/notifications')).body.unread >= 1);
+  const { rows } = await db.query("SELECT body, sent_at FROM email_outbox WHERE recipient=$1 AND subject LIKE 'Re: My deposit%'", [c.email]);
+  assert.equal(rows.length, 1);
+  assert.ok(rows[0].sent_at || rows[0].body.includes('It was credited today.')); // the body is cleared once sent
+  assert.equal((await (await customer())('GET', `/api/account/tickets/${t.id}`)).status, 404);
+});
+
 test('admin screens, exports, content, team, support and announcements all respond', async () => {
   for (const p of ['overview', 'plans', 'payment-methods', 'customers?q=test', 'kyc', 'flags', 'deposits', 'investments', 'investments?status=active', 'withdrawals', 'announcements', 'content', 'settings', 'tickets', 'team', 'audit']) {
     assert.equal((await admin('GET', `/api/admin/${p}`)).status, 200, p);

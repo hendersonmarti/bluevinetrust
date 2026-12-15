@@ -404,8 +404,10 @@ adminRoutes.post('/tickets/:id/messages', allow('support'), async (req, res) => 
   await db.tx(async (c) => {
     const t = (await one(c, `UPDATE tickets SET status='answered', updated_at=now() WHERE id=$1 RETURNING *`, [id(req)])) ?? fail(404, 'Request not found.');
     await c.query('INSERT INTO ticket_messages (ticket_id, author_id, from_staff, body) VALUES ($1,$2,true,$3)', [t.id, req.user.id, b.message]);
-    if (t.user_id) await notify(c, t.user_id, 'support', 'Support replied', `There is a reply to "${t.subject}" (${t.reference}).`, '/dashboard/support');
-    else await queueEmail(c, t.email, `Re: ${t.subject} (${t.reference})`, `Hello ${t.name},\n\n${b.message}\n\nBluevine Trust Support`);
+    if (t.user_id) await c.query(`INSERT INTO notifications (user_id, type, title, body, link) VALUES ($1,'support','Support replied',$2,'/dashboard/support')`, [t.user_id, `There is a reply to "${t.subject}" (${t.reference}).`]);
+    // They asked the question, so the answer is emailed even when they have turned notification emails off.
+    const answer = t.user_id ? `To answer, open Support in your dashboard:\n${config.appUrl}/dashboard/support` : `To write to us again, use our contact page:\n${config.appUrl}/contact`;
+    await queueEmail(c, t.email, `Re: ${t.subject} (${t.reference})`, `Hello ${t.name},\n\n${b.message}\n\nBluevine Trust Support\n\n${answer}`);
   });
   ok(res);
 });

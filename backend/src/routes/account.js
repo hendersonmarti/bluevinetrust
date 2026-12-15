@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { db, many, one } from '../db.js';
-import { cents, fail, id, optText, paged, pageOf, parse, reference, sendCsv, text } from '../http.js';
+import { cents, fail, id, optText, paged, pageOf, parse, phone, reference, sendCsv, text } from '../http.js';
 import { checkPassword, hashPassword, requireCustomer, requireUser } from '../auth.js';
 import * as funds from '../funds.js';
 import { balances, LEDGER_KINDS } from '../ledger.js';
@@ -38,7 +38,7 @@ accountRoutes.delete('/sessions/:id', async (req, res) => {
   res.json({ ok: true });
 });
 accountRoutes.patch('/profile', async (req, res) => {
-  const b = parse(z.object({ full_name: text(100, 2), phone: optText(30), country: optText(60), address: optText(300), email_notifications: z.boolean() }), req.body);
+  const b = parse(z.object({ full_name: text(100, 2), phone: z.union([z.literal('').transform(() => null), phone]).nullish().transform((v) => v || null), country: optText(60), address: optText(300), email_notifications: z.boolean() }), req.body);
   if (req.user.kyc_status === 'approved' && b.full_name !== req.user.full_name) fail(409, 'Your name is locked because your identity is verified. Contact support to change it.');
   const u = await one(db, 'UPDATE users SET full_name=$2, phone=$3, country=$4, address=$5, email_notifications=$6 WHERE id=$1 RETURNING *', [req.user.id, b.full_name, b.phone, b.country, b.address, b.email_notifications]);
   res.json(publicUser(u));

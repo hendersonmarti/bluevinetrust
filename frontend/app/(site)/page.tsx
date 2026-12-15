@@ -4,14 +4,6 @@ import { FaqList } from "@/components/site-page";
 import { ButtonLink } from "@/components/ui";
 import { getPlans, getSite } from "@/lib/server";
 
-// An illustrative account record, including a loss, so visitors see exactly what we show customers.
-const EXAMPLE = [
-  ["3 Mar", "Deposit verified", "+$2,000.00", "$2,000.00"],
-  ["3 Mar", "Invested in a 90-day plan", "$1,500.00 committed", "$2,000.00"],
-  ["2 Apr", "Return credited", "+$38.20", "$2,038.20"],
-  ["4 May", "Loss recorded", "−$21.50", "$2,016.70"],
-  ["2 Jun", "Withdrawal paid", "−$500.00", "$1,516.70"],
-];
 const STEPS = [
   ["Open an account", "Register, confirm your email and verify your identity."],
   ["Choose a plan", "Compare duration, amount, target return and risk level."],
@@ -25,24 +17,12 @@ export default async function Home() {
   return (
     <main>
       <section className="bg-page">
-        <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1fr_1.05fr] lg:py-24">
-          <div>
+        <div className="mx-auto max-w-6xl px-4 py-16 text-center sm:px-6 sm:py-24 lg:py-28">
+          <div className="mx-auto max-w-3xl">
             <h1 className="text-4xl leading-[1.12] font-semibold tracking-tight sm:text-5xl">{c?.hero_title ?? "Crypto investing with the numbers in plain sight"}</h1>
-            <p className="mt-5 max-w-[46ch] text-muted sm:text-lg">{c?.hero_subtitle}</p>
-            <div className="mt-8 flex flex-wrap gap-3"><ButtonLink href="/register">Open account</ButtonLink><ButtonLink href="/plans" variant="secondary">See investment plans</ButtonLink></div>
+            <p className="mx-auto mt-5 max-w-[52ch] text-muted sm:text-lg">{c?.hero_subtitle}</p>
+            <div className="mt-8 flex flex-wrap justify-center gap-3"><ButtonLink href="/register">Open account</ButtonLink><ButtonLink href="/plans" variant="secondary">See investment plans</ButtonLink></div>
           </div>
-          <figure className="card overflow-hidden">
-            <figcaption className="flex items-center justify-between gap-4 bg-brand px-5 py-4 text-white sm:px-6"><span className="font-medium">Account record</span><span className="text-sm text-white/80">Example figures</span></figcaption>
-            <table className="w-full text-sm">
-              <thead className="sr-only"><tr><th>Date</th><th>Entry</th><th>Amount</th><th>Balance</th></tr></thead>
-              <tbody className="divide-y divide-line">
-                {EXAMPLE.map(([d, t, a, b]) => (
-                  <tr key={t}><td className="py-4 pl-5 align-top whitespace-nowrap text-muted sm:pl-6">{d}</td><td className="px-3 py-4"><span className="font-medium">{t}</span><span className="block text-[13px] text-muted">{a}</span></td><td className="py-4 pr-5 text-right align-top font-medium sm:pr-6">{b}</td></tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="border-t border-line bg-page/60 px-5 py-4 text-[13px] text-muted sm:px-6">Entries are permanent. Corrections are added as new lines and never replace old ones.</p>
-          </figure>
         </div>
       </section>
 

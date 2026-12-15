@@ -3,7 +3,7 @@ import { SitePage } from "@/components/site-page";
 import { ButtonLink } from "@/components/ui";
 export const metadata: Metadata = { title: "How it works" };
 const STEPS = [
-  ["Open your account", "Register with your name, email and phone number. Confirm your email, then submit an identity document and a photo of yourself. You can look around your dashboard while we check them."],
+  ["Open your account", "Register with your name, email and phone number. Submit an identity document and a photo of yourself, and confirm your email before your first withdrawal. You can look around your dashboard while we check them."],
   ["Choose a plan and an amount", "Each plan states its duration, limits, target return, risks and terms. You review all of it and confirm that you accept the risks before anything is created."],
   ["Make your payment", "You get payment details and a unique reference. Pay by bank transfer or crypto, then submit your receipt or transaction hash."],
   ["We verify the payment", "Bank payments are matched to our records and crypto payments are checked on the blockchain. Nothing is credited before this. Your investment starts once the payment is confirmed."],

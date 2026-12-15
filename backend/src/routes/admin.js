@@ -7,7 +7,7 @@ import { canVerify, verifyDeposit } from '../chain.js';
 import { config } from '../config.js';
 import * as funds from '../funds.js';
 import { balances } from '../ledger.js';
-import { audit, emailReady, notify, queueEmail } from '../notify.js';
+import { audit, emailProblem, emailReady, notify, queueEmail } from '../notify.js';
 import { ROLES, STAFF_ROLES } from '../permissions.js';
 import { DEFAULTS, getSite, saveSite } from '../site.js';
 import { saveFile, upload } from '../storage.js';
@@ -389,7 +389,7 @@ adminRoutes.put('/content', allow('content'), async (req, res) => {
   });
   ok(res);
 });
-adminRoutes.get('/settings', allow('settings'), async (_req, res) => res.json({ ...(await getSite(db, 'settings')), integrations: { email: emailReady, storage: Boolean(config.s3) || config.production, bitcoin: true, ethereum: Boolean(config.rpcUrls.ethereum), bsc: Boolean(config.rpcUrls.bsc) } }));
+adminRoutes.get('/settings', allow('settings'), async (_req, res) => res.json({ ...(await getSite(db, 'settings')), integrations: { email: emailReady, email_problem: await emailProblem(), storage: Boolean(config.s3) || config.production, bitcoin: true, ethereum: Boolean(config.rpcUrls.ethereum), bsc: Boolean(config.rpcUrls.bsc) } }));
 adminRoutes.put('/settings', allow('settings'), async (req, res) => {
   const opt = z.string().trim().max(300);
   const b = parse(z.object({

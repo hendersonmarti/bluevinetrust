@@ -5,7 +5,7 @@ import { ButtonLink } from "@/components/ui";
 import { getPlans, getSite } from "@/lib/server";
 
 const STEPS = [
-  ["Open an account", "Register, confirm your email and verify your identity."],
+  ["Open an account", "Register and verify your identity."],
   ["Choose a plan", "Compare duration, amount, target return and risk level."],
   ["Pay and confirm", "Pay by bank or crypto, then submit your receipt or transaction hash."],
   ["Follow it to maturity", "Track results as they are recorded, then withdraw or reinvest."],

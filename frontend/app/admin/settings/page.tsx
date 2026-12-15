@@ -1,10 +1,10 @@
 "use client";
 import { useState } from "react";
 import { useToast } from "@/components/toast";
-import { Badge, Button, Card, Checkbox, DataTable, Details, FormError, Input, Load, Modal, MoneyInput, PageHeader, Select, Two } from "@/components/ui";
+import { Badge, Button, Card, Checkbox, DataTable, Details, FormError, Input, Load, Modal, MoneyInput, PageHeader, Select, Two, Notice } from "@/components/ui";
 import { api, reload, useAction, useApi, useForm, useMe } from "@/lib/api";
 import { dateTime, fromCents, label, toCents } from "@/lib/format";
-type Settings = { accepting_funds: boolean; kyc_for_investment: boolean; kyc_for_withdrawal: boolean; min_withdrawal_cents: number; aml_large_cents: number; aml_daily_count: number; legal_entity: string; registration_number: string; support_email: string; support_phone: string; office_address: string; integrations: Record<"email" | "storage" | "bitcoin" | "ethereum" | "bsc", boolean> };
+type Settings = { accepting_funds: boolean; kyc_for_investment: boolean; kyc_for_withdrawal: boolean; min_withdrawal_cents: number; aml_large_cents: number; aml_daily_count: number; legal_entity: string; registration_number: string; support_email: string; support_phone: string; office_address: string; integrations: Record<"email" | "storage" | "bitcoin" | "ethereum" | "bsc", boolean> & { email_problem?: string | null } };
 type Member = { id: string; full_name: string; email: string; role: string; status: string; last_login_at: string | null };
 type Team = { members: Member[]; roles: { value: string; label: string; can: string[] }[] };
 export default function SettingsPage() {
@@ -31,7 +31,7 @@ function Platform({ s }: { s: Settings }) {
         </div></Card>
         <div className="space-y-5">
           <Card title="Company details"><div className="space-y-5"><p className="text-sm text-muted">Shown on the website once filled in.</p><div className="grid gap-5 sm:grid-cols-2"><Input label="Legal entity" name="legal_entity" defaultValue={s.legal_entity} /><Input label="Registration number" name="registration_number" defaultValue={s.registration_number} /><Input label="Support email" name="support_email" type="email" defaultValue={s.support_email} error={f.fields.support_email} /><Input label="Support phone" name="support_phone" defaultValue={s.support_phone} /></div><Input label="Office address" name="office_address" defaultValue={s.office_address} /></div></Card>
-          <Card title="Connected services"><Details items={[["Email delivery", on(s.integrations.email)], ["Cloud file storage", on(s.integrations.storage, "Using local disk")], ["Bitcoin checks", on(s.integrations.bitcoin)], ["Ethereum checks", on(s.integrations.ethereum)], ["BNB Smart Chain checks", on(s.integrations.bsc)]]} /></Card>
+          <Card title="Connected services"><Details items={[["Email delivery", s.integrations.email && s.integrations.email_problem ? <Badge key="e" status="rejected">Failing</Badge> : on(s.integrations.email)], ["Cloud file storage", on(s.integrations.storage, "Using local disk")], ["Bitcoin checks", on(s.integrations.bitcoin)], ["Ethereum checks", on(s.integrations.ethereum)], ["BNB Smart Chain checks", on(s.integrations.bsc)]]} />{s.integrations.email_problem && <div className="mt-4"><Notice tone="bad"><span className="[overflow-wrap:anywhere]">The latest email was not sent. {s.integrations.email_problem}</span></Notice></div>}</Card>
         </div>
       </div>
       <FormError error={f.error} />

@@ -12,7 +12,8 @@ const expect = (row, statuses) => statuses.includes(row.status) || fail(409, `Th
 
 async function requireCleared(c, user, setting) {
   const s = await getSite(c, 'settings');
-  if (!user.email_verified_at) fail(403, 'Please confirm your email address first.', { code: 'verify_email' });
+  // Paying and investing do not wait for this; taking money out does.
+  if (setting === 'kyc_for_withdrawal' && !user.email_verified_at) fail(403, 'Please confirm your email address first.', { code: 'verify_email' });
   if (s[setting] && user.kyc_status !== 'approved') fail(403, 'Please complete identity verification first.', { code: 'kyc' });
   return s;
 }

@@ -30,9 +30,15 @@ async function sendBrevo(m) {
     body: JSON.stringify({ sender: { name, email }, to: [{ email: m.recipient }], subject: m.subject, textContent: m.body, htmlContent: toHtml(m.body) }),
     signal: AbortSignal.timeout(15000),
   });
-  if (!r.ok) throw new Error(`Brevo returned ${r.status}: ${(await r.text()).slice(0, 300)}`);
+  if (!r.ok) throw Object.assign(new Error(`Brevo returned ${r.status}: ${(await r.text()).slice(0, 300)}`), { refused: r.status === 401 });
 }
 export const emailReady = Boolean(config.brevoApiKey || smtp);
+
+/** Why the newest email could not be sent, or null when delivery works. */
+export async function emailProblem() {
+  const [m] = await many(db, 'SELECT sent_at, last_error FROM email_outbox WHERE attempts > 0 OR sent_at IS NOT NULL OR last_error IS NOT NULL ORDER BY created_at DESC LIMIT 1');
+  return m && !m.sent_at ? m.last_error : null;
+}
 
 let retry;
 export async function deliverEmails() {
@@ -52,7 +58,8 @@ export async function deliverEmails() {
     } catch (err) {
       failed = true;
       console.error(`Email failed: ${err.message}`);
-      await db.query('UPDATE email_outbox SET last_error = $2 WHERE id = $1', [m.id, String(err.message).slice(0, 500)]);
+      // Brevo refusing our key or address is not the email's fault, so it does not use up one of its tries.
+      await db.query('UPDATE email_outbox SET last_error = $2, attempts = attempts - $3::int WHERE id = $1', [m.id, String(err.message).slice(0, 500), err.refused ? 1 : 0]);
     }
   }
   if (batch.length === 10) return deliverEmails();

@@ -139,8 +139,6 @@ test('fixed plans pay exactly the contract rate, even if the plan is edited late
 
 test('weekly returns are added on schedule, stay in the plan, and the customer renews or ends it', async () => {
   const body = { ...planBody, name: 'Weekly 180', return_model: 'fixed', return_period: 'weekly', return_bps: 50, duration_days: 180 };
-  assert.equal((await admin('POST', '/api/admin/plans', { ...body, duration_days: 5 })).status, 400, 'shorter than one week');
-  assert.equal((await admin('POST', '/api/admin/plans', { ...body, return_period: 'daily', return_bps: 1000 })).status, 400, '1,800% over the plan');
   const weekly = (await admin('POST', '/api/admin/plans', body)).body;
   const c = await customer();
   await fund(c, 100001);
@@ -174,6 +172,24 @@ test('weekly returns are added on schedule, stay in the plan, and the customer r
   assert.deepEqual(await bal(c), { available: total, invested: 100001, withdrawal_hold: 0, total: 100001 + total });
   assert.equal((await c('GET', `/api/account/investments/${r.body.investment_id}`)).body.status, 'pending_approval');
   assert.equal((await admin('GET', '/api/admin/reports?from=2020-01-01&to=2099-01-01')).body.position.balanced, true);
+});
+
+test('plans save unfinished, but customers only see finished ones', async () => {
+  const bare = { return_model: 'fixed', risk_level: 'high', is_active: true, is_visible: true };
+  const draft = await admin('POST', '/api/admin/plans', bare);
+  assert.equal(draft.status, 201, JSON.stringify(draft.body));
+  assert.deepEqual([draft.body.is_visible, draft.body.is_active, draft.body.hidden, draft.body.needs.length], [false, false, true, 6]);
+  const listed = async () => (await client()('GET', '/api/public/plans')).body.find((x) => x.id === draft.body.id);
+  assert.equal(await listed(), undefined);
+  const full = { ...planBody, name: 'Any rate', return_model: 'fixed', return_period: 'daily', return_bps: 12.5, duration_days: 10 };
+  const put = (b) => admin('PUT', `/api/admin/plans/${draft.body.id}`, b);
+  assert.deepEqual((await put({ ...full, max_cents: 1 })).body.needs, ['a maximum that is not below the minimum']);
+  assert.deepEqual((await put({ ...full, return_bps: 500000, return_period: 'monthly' })).body, { needs: [], hidden: false }, 'no limit on the rate, or on a term shorter than one period');
+  assert.equal((await put(full)).status, 200);
+  assert.equal((await listed()).return_bps, 12.5);
+  assert.equal(earnedBy(full, 100000, 10), 1250, '0.125% a day for 10 days');
+  await assert.rejects(db.query('UPDATE plans SET duration_days=NULL WHERE id=$1', [draft.body.id]), /plans_ready/);
+  await put({ ...full, is_visible: false });
 });
 
 test('a bank reference or transaction hash can only be used once', async () => {

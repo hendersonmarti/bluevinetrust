@@ -27,7 +27,8 @@ export const LEDGER_KINDS = Object.keys(MOVES);
 export async function post(c, { userId, kind, amount, key, description, sourceReference = null, investmentId = null, actorId = null }) {
   const [from, to] = MOVES[kind];
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error(`Invalid ledger amount ${amount}`);
-  await c.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
+  // NO KEY: rows just inserted for this user already hold a key-share lock on it, and a full lock here would deadlock two requests.
+  await c.query('SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
   if (!from.startsWith('platform')) {
     const b = await balances(c, userId);
     if (b[from] < amount) fail(409, from === 'available' ? 'The available balance is not enough for this.' : 'Insufficient funds for this operation.');

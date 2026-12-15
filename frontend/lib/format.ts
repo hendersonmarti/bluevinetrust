@@ -34,8 +34,8 @@ const PERIOD_DAYS: Record<string, number> = { daily: 1, weekly: 7, monthly: 30 }
 /** Plans without a schedule pay once, so their rate already covers the whole term. */
 export const isPeriodic = (p: Pick<PlanTerms, "return_period">) => Boolean(p.return_period && p.return_period !== "end");
 export const totalPercent = (p: Omit<Rate, "return_model">) => (p.return_bps / 100) * (isPeriodic(p) ? p.duration_days / PERIOD_DAYS[p.return_period!] : 1);
-export const percent = (n: number) => `${Number(n.toFixed(2)).toLocaleString("en-US")}%`;
-export const rate = (p: Pick<PlanTerms, "return_bps" | "return_period">) => `${p.return_bps / 100}%${isPeriodic(p) ? ` ${p.return_period}` : ""}`;
+export const percent = (n: number, digits = 2) => `${n.toLocaleString("en-US", { maximumFractionDigits: digits })}%`;
+export const rate = (p: Pick<PlanTerms, "return_bps" | "return_period">) => `${percent(p.return_bps / 100, 4)}${isPeriodic(p) ? ` ${p.return_period}` : ""}`;
 export const rateLabel = (p: Rate) => `${p.return_model === "fixed" ? "Contract rate" : "Target return"}${isPeriodic(p) ? `, ${percent(totalPercent(p))} over ${days(p.duration_days)}` : " over the term"}`;
 export const whenAdded = (p: Pick<PlanTerms, "return_period">) => ({ daily: "Every day", weekly: "Every week", monthly: "Every 30 days" } as Record<string, string>)[p.return_period ?? ""] ?? "When the plan ends";
 export const progress = (start: string | null, end: string | null) => {

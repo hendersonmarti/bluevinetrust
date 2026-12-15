@@ -195,6 +195,7 @@ export async function rejectInvestment(c, req, id, reason) {
 
 /** How a plan's term splits into return periods. The last one may be shorter; its return is in proportion. */
 export const PERIOD_DAYS = { daily: 1, weekly: 7, monthly: 30 };
+const percent = (bps) => `${Number((bps / 100).toFixed(4))}%`;
 const PERIOD_NAMES = { daily: 'Day', weekly: 'Week', monthly: 'Month' };
 export function schedule(p) {
   const days = PERIOD_DAYS[p.return_period] ?? p.duration_days;
@@ -203,7 +204,7 @@ export function schedule(p) {
 /** Contract return earned by the end of period k. Working from the running total means rounding never adds up. */
 export function earnedBy(p, amount, k) {
   const { days } = schedule(p);
-  return Number((BigInt(amount) * BigInt(p.return_bps) * BigInt(Math.min(k * days, p.duration_days))) / BigInt(days * 10000));
+  return Number((BigInt(amount) * BigInt(Math.round(p.return_bps * 100)) * BigInt(Math.min(k * days, p.duration_days))) / BigInt(days * 1000000));
 }
 /** Investments made before return schedules existed had their returns credited straight to the available balance. */
 const holdsReturns = (inv) => Boolean(inv.plan_snapshot.return_period);
@@ -235,7 +236,7 @@ async function payScheduled(c, inv, upTo) {
   let total = 0;
   for (let k = inv.periods_paid + 1; k <= upTo; k++) {
     const amount = earnedBy(p, inv.amount_cents, k) - earnedBy(p, inv.amount_cents, k - 1);
-    const basis = PERIOD_NAMES[p.return_period] ? `${PERIOD_NAMES[p.return_period]} ${k} of ${count} at the contract rate of ${p.return_bps / 100}% ${p.return_period}` : `Contract rate of ${p.return_bps / 100}% for ${p.duration_days} days`;
+    const basis = PERIOD_NAMES[p.return_period] ? `${PERIOD_NAMES[p.return_period]} ${k} of ${count} at the contract rate of ${percent(p.return_bps)} ${p.return_period}` : `Contract rate of ${percent(p.return_bps)} for ${p.duration_days} days`;
     if (amount > 0) await applyReturn(c, inv, amount, basis, `schedule:${inv.id}:${k}`);
     total += amount;
   }

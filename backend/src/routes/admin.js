@@ -59,37 +59,50 @@ adminRoutes.get('/overview', allow('overview'), async (_req, res) => {
 });
 
 // ---------------------------------------------------------------- Plans
+// A plan saves with whatever has been filled in. Anything a customer needs to see only matters once it is shown to them.
+const note = (max) => z.string().trim().max(max, `Must be ${max} characters or fewer`).default('');
+const draftCents = z.number().int('Use at most two decimal places').min(0, 'Enter an amount').max(100_000_000_00, 'Amount is too large').nullish().transform((v) => v ?? null);
 const planBody = z.object({
-  name: text(80, 2), summary: text(200), description: text(4000), min_cents: cents, max_cents: cents,
-  duration_days: z.number('Enter the number of days').int().min(1).max(3650),
-  return_model: z.enum(['variable', 'fixed']), return_period: z.enum(['daily', 'weekly', 'monthly', 'end']).default('end'), return_bps: z.number('Enter a percentage').int().min(0).max(100000),
-  risk_level: z.enum(['low', 'medium', 'high']), risk_note: z.string().trim().max(1000).default(''), terms: text(10000, 20),
+  name: note(80), summary: note(200), description: note(4000), min_cents: draftCents, max_cents: draftCents,
+  duration_days: z.number().int('Enter whole days').min(0, 'Enter the number of days').max(36500, 'Enter fewer days').nullish().transform((v) => v ?? null),
+  return_model: z.enum(['variable', 'fixed']), return_period: z.enum(['daily', 'weekly', 'monthly', 'end']).default('end'),
+  return_bps: z.number().min(0, 'Enter a percentage').max(1e9, 'Enter a smaller percentage').nullish().transform((v) => v ?? null),
+  risk_level: z.enum(['low', 'medium', 'high']), risk_note: note(1000), terms: note(10000),
   is_active: z.boolean(), is_visible: z.boolean(),
-}).refine((p) => p.max_cents >= p.min_cents, { message: 'The maximum must be at least the minimum', path: ['max_cents'] })
-  .refine((p) => p.duration_days >= (funds.PERIOD_DAYS[p.return_period] ?? 1), { message: 'The plan must last at least one return period', path: ['duration_days'] })
-  .refine((p) => (p.return_bps * p.duration_days) / funds.schedule(p).days <= 100000, { message: 'This adds up to more than 1,000% over the plan. Check the rate.', path: ['return_bps'] });
+});
+const missing = (b) => [
+  !b.name && 'a name', !b.min_cents && 'a minimum amount', !b.max_cents && 'a maximum amount', b.min_cents && b.max_cents && b.max_cents < b.min_cents && 'a maximum that is not below the minimum',
+  !b.duration_days && 'the duration', b.return_bps === null && 'the return rate', !b.terms && 'the terms and conditions',
+].filter(Boolean);
+/** Unfinished plans stay hidden and closed, so customers never see or buy one. */
+function readPlan(req) {
+  const b = parse(planBody, req.body);
+  const needs = missing(b);
+  const hidden = needs.length > 0 && (b.is_visible || b.is_active);
+  return { b: needs.length ? { ...b, is_visible: false, is_active: false } : b, result: { needs, hidden } };
+}
 const planValues = (b) => [b.name, b.summary, b.description, b.min_cents, b.max_cents, b.duration_days, b.return_model, b.return_bps, b.risk_level, b.risk_note, b.terms, b.is_active, b.is_visible, b.return_period];
 
 adminRoutes.get('/plans', allow('plans.read'), async (_req, res) => {
   res.json(await many(db, `SELECT p.*, (SELECT count(*)::int FROM investments i WHERE i.plan_id=p.id AND i.status IN ('active','matured')) AS open_investments FROM plans p WHERE deleted_at IS NULL ORDER BY created_at DESC`));
 });
 adminRoutes.post('/plans', allow('plans'), async (req, res) => {
-  const b = parse(planBody, req.body);
+  const { b, result } = readPlan(req);
   const p = await db.tx(async (c) => {
     const row = await one(c, `INSERT INTO plans (name, summary, description, min_cents, max_cents, duration_days, return_model, return_bps, risk_level, risk_note, terms, is_active, is_visible, return_period) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`, planValues(b));
     await audit(c, req, 'plan.create', 'plan', row.id, b);
     return row;
   });
-  res.status(201).json(p);
+  res.status(201).json({ ...p, ...result });
 });
 adminRoutes.put('/plans/:id', allow('plans'), async (req, res) => {
-  const b = parse(planBody, req.body);
+  const { b, result } = readPlan(req);
   await db.tx(async (c) => {
     const row = await one(c, `UPDATE plans SET name=$1, summary=$2, description=$3, min_cents=$4, max_cents=$5, duration_days=$6, return_model=$7, return_bps=$8, risk_level=$9, risk_note=$10, terms=$11, is_active=$12, is_visible=$13, return_period=$14 WHERE id=$15 AND deleted_at IS NULL RETURNING id`, [...planValues(b), id(req)]);
     if (!row) fail(404, 'Plan not found.');
     await audit(c, req, 'plan.update', 'plan', row.id, b); // running investments keep the terms they were sold with
   });
-  ok(res);
+  res.json(result);
 });
 adminRoutes.post('/plans/:id/image', allow('plans'), upload.single('image'), async (req, res) => {
   if (!req.file) fail(400, 'Choose an image.');

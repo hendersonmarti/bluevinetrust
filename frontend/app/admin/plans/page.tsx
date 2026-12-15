@@ -1,0 +1,62 @@
+"use client";
+import { useState } from "react";
+import { useToast } from "@/components/toast";
+import { Badge, Button, Card, Checkbox, DataTable, Empty, FileInput, FormError, Input, Load, Modal, MoneyInput, PageHeader, Select, Textarea, Two } from "@/components/ui";
+import { api, can, reload, useAction, useApi, useForm, useMe } from "@/lib/api";
+import { DEFAULT_PLAN_TERMS } from "@/lib/plan-terms";
+import { days, fromCents, label, money, rate, toCents, type Plan } from "@/lib/format";
+type Row = Plan & { is_visible: boolean; open_investments: number };
+export default function Plans() {
+  const { data: me } = useMe();
+  const edit = can(me, "plans");
+  const q = useApi<Row[]>("/admin/plans");
+  const [open, setOpen] = useState<Row | "new" | null>(null);
+  return (
+    <>
+      <PageHeader title="Investment plans" intro="Changes apply to new investments only. Running investments keep the terms the customer accepted.">{edit && <Button small onClick={() => setOpen("new")}>New plan</Button>}</PageHeader>
+      <Load q={q}>{(d) => <Card flush><DataTable rows={d} onRow={edit ? setOpen : undefined} empty={<Empty title="No plans yet">Create your first plan to show it to customers.</Empty>} columns={[
+        { label: "Plan", cell: (r) => <Two top={r.name} bottom={r.summary} /> },
+        { label: "Return", cell: (r) => `${rate(r)} ${r.return_model === "fixed" ? "contract" : "target"}` },
+        { label: "Duration", cell: (r) => days(r.duration_days) },
+        { label: "Limits", cell: (r) => `${money(r.min_cents)} to ${money(r.max_cents)}` },
+        { label: "Open investments", cell: (r) => r.open_investments },
+        { label: "Status", cell: (r) => <Badge status={!r.is_visible ? "hidden" : r.is_active ? "active" : "closed"} /> },
+      ]} /></Card>}</Load>
+      {open && <PlanModal plan={open === "new" ? null : open} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+function PlanModal({ plan: p, onClose }: { plan: Row | null; onClose: () => void }) {
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const f = useForm(async (v, data) => {
+    const body = { name: v.name, summary: v.summary, description: v.description, min_cents: toCents(v.min), max_cents: toCents(v.max), duration_days: v.duration ? Number(v.duration) : undefined, return_model: v.return_model, return_bps: v.rate ? Math.round(Number(v.rate) * 100) : undefined, risk_level: v.risk_level, terms: v.terms, is_active: v.is_active === "on", is_visible: v.is_visible === "on" };
+    const id = p ? (await api(`/admin/plans/${p.id}`, "PUT", body), p.id) : (await api<{ id: string }>("/admin/plans", "POST", body)).id;
+    const image = data.get("image");
+    if (image instanceof File && image.size) { const fd = new FormData(); fd.set("image", image); await api(`/admin/plans/${id}/image`, "POST", fd).catch((e: Error) => toast(`The plan was saved, but not its image: ${e.message}`, "bad")); }
+    toast("Plan saved.");
+    await reload();
+    onClose();
+  });
+  return (
+    <Modal wide title={p ? `Edit ${p.name}` : "New plan"} onClose={onClose}>
+      <form method="post" onSubmit={f.onSubmit} noValidate className="space-y-5">
+        <Input label="Name" name="name" defaultValue={p?.name} error={f.fields.name} />
+        <Input label="Summary" name="summary" defaultValue={p?.summary} hint="One line, shown on the plan card" error={f.fields.summary} />
+        <Textarea label="Description" name="description" defaultValue={p?.description} hint="What the money is invested in and how" error={f.fields.description} />
+        <div className="grid gap-5 sm:grid-cols-3"><MoneyInput label="Minimum" name="min" defaultValue={fromCents(p?.min_cents)} error={f.fields.min_cents} /><MoneyInput label="Maximum" name="max" defaultValue={fromCents(p?.max_cents)} error={f.fields.max_cents} /><Input label="Duration in days" name="duration" type="number" min={1} defaultValue={p?.duration_days} error={f.fields.duration_days} /></div>
+        <div className="grid gap-5 sm:grid-cols-3">
+          <Select label="Return type" name="return_model" defaultValue={p?.return_model ?? "variable"} hint="Fixed is a contractual promise: take legal advice before offering it"><option value="variable">Variable: you record real results</option><option value="fixed">Fixed: paid at the set rate</option></Select>
+          <Input label="Return over the full term (%)" name="rate" type="number" step="0.01" min={0} defaultValue={p ? p.return_bps / 100 : ""} error={f.fields.return_bps} />
+          <Select label="Risk level" name="risk_level" defaultValue={p?.risk_level ?? "high"}>{["low", "medium", "high"].map((r) => <option key={r} value={r}>{label(r)}</option>)}</Select>
+        </div>
+        <Textarea label="Terms and conditions" name="terms" rows={12} defaultValue={p?.terms ?? DEFAULT_PLAN_TERMS} hint="Filled in for you. Change it only if this plan needs different terms." error={f.fields.terms} />
+        <FileInput label="Image (optional)" name="image" accept="image/jpeg,image/png,image/webp" hint="JPG, PNG or WebP, up to 4 MB" />
+        <Checkbox name="is_visible" defaultChecked={p?.is_visible} hint="Customers can see this plan">Show on the website</Checkbox>
+        <Checkbox name="is_active" defaultChecked={p?.is_active} hint="Customers can invest in it">Open for new investments</Checkbox>
+        <FormError error={f.error} />
+        <div className="flex flex-wrap gap-3"><Button type="submit" busy={f.busy}>Save plan</Button>{p && <Button variant="dangerOutline" busy={busy} onClick={async () => { if (confirm(`Delete ${p.name}? Running investments are not affected.`) && (await run(() => api(`/admin/plans/${p.id}`, "DELETE"), "Plan deleted."))) onClose(); }}>Delete plan</Button>}</div>
+      </form>
+    </Modal>
+  );
+}

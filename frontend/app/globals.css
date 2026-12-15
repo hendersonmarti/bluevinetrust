@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+/* Change the brand colour here and the whole product follows. */
+@theme {
+  --color-brand: #1f3fd6;
+  --color-brand-dark: #1730a8;
+  --color-brand-soft: #e8edfd;
+  --color-ink: #151b2e;
+  --color-muted: #59627a;
+  --color-line: #e3e7f0;
+  --color-page: #f3f5fa;
+  --color-good: #14733f;
+  --color-good-soft: #dcf5e6;
+  --color-warn: #8a5300;
+  --color-warn-soft: #fdeecf;
+  --color-bad: #b3202c;
+  --color-bad-soft: #fde4e6;
+  --font-sans: var(--font-poppins), system-ui, sans-serif;
+  --shadow-card: 0 1px 2px rgb(21 27 46 / 0.04), 0 6px 18px rgb(21 27 46 / 0.05);
+}
+
+@layer base {
+  html { scroll-behavior: smooth; scroll-padding-top: 5rem; }
+  body { @apply bg-white text-ink antialiased; }
+  h1, h2, h3 { text-wrap: balance; }
+  button, [role="button"], summary, select { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+  ::selection { background: var(--color-brand); color: white; }
+  dialog::backdrop { background: rgb(21 27 46 / 0.45); }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+}
+
+@layer components {
+  /* 16px on phones stops iOS from zooming in when a field is focused. */
+  .input {
+    @apply w-full rounded-md border border-line bg-white px-3.5 py-2.5 text-base text-ink placeholder:text-muted/70 sm:text-sm;
+    transition: border-color 0.15s;
+  }
+  .input:hover { border-color: #c5ccdc; }
+  .input:focus { @apply border-brand; outline: 2px solid var(--color-brand-soft); outline-offset: 0; }
+  .input[aria-invalid="true"] { @apply border-bad; }
+  .card { @apply rounded-lg bg-white; box-shadow: var(--shadow-card); }
+}
+
+@keyframes drawer-in { from { transform: translateX(-100%); } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(8px); } }
